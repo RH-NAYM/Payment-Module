@@ -1,0 +1,205 @@
+"""Domain ↔ ORM mapping for the Django repositories (Task 10).
+
+Same role as ``fastapi_gateway/app/repositories/mappers.py`` but against the
+Django ORM models. Kept in ONE shared module so mapping logic is not duplicated
+across the per-app ``repositories.py`` files (GLOBAL_RULES: no duplicate
+business logic). ORM model types never cross the ``payment_core`` boundary.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from payment_core.domain.audit_event import AuditEvent
+from payment_core.domain.enums import (
+    AuditAction,
+    IdempotencyState,
+    PaymentStatus,
+    RefundStatus,
+    TransactionStatusCode,
+    TransactionType,
+    WebhookEventStatus,
+)
+from payment_core.domain.idempotency_record import IdempotencyRecord
+from payment_core.domain.payment import Payment
+from payment_core.domain.refund import Refund
+from payment_core.domain.transaction import Transaction
+from payment_core.domain.webhook_event import WebhookEvent
+from payment_core.money import Money
+
+from django_gateway.apps.audit.models import AuditEvent as OrmAuditEvent
+from django_gateway.apps.core.models import IdempotencyRecord as OrmIdempotencyRecord
+from django_gateway.apps.payments.models import Payment as OrmPayment
+from django_gateway.apps.payments.models import Refund as OrmRefund
+from django_gateway.apps.payments.models import Transaction as OrmTransaction
+from django_gateway.apps.webhooks.models import WebhookEvent as OrmWebhookEvent
+
+
+def _dt(value: datetime | None) -> datetime | None:
+    return value
+
+
+def orm_to_payment(row: OrmPayment) -> Payment:
+    return Payment(
+        payment_id=row.id,
+        merchant_id=row.tenant_id,
+        amount=Money(row.amount, row.currency_id),
+        status=PaymentStatus(row.status),
+        customer_id=row.customer_id,
+        provider_id=row.provider_id,
+        provider_payment_id=row.provider_payment_id,
+        previous_status=PaymentStatus(row.previous_status) if row.previous_status else None,
+        idempotency_key=row.idempotency_key,
+        order_id=row.order_id,
+        initiated_at=_dt(row.initiated_at),
+        created_at=_dt(row.created_at),
+        updated_at=_dt(row.updated_at),
+    )
+
+
+def payment_to_orm(payment: Payment) -> OrmPayment:
+    return OrmPayment(
+        id=payment.payment_id,
+        tenant_id=payment.merchant_id,
+        order_id=payment.order_id,
+        customer_id=payment.customer_id,
+        provider_id=payment.provider_id,
+        amount=payment.amount.amount,
+        captured_amount=0,  # domain aggregate has no captured_amount yet (Task 14)
+        currency_id=payment.amount.currency,
+        status=payment.status.value,
+        previous_status=payment.previous_status.value if payment.previous_status else None,
+        provider_payment_id=payment.provider_payment_id,
+        idempotency_key=payment.idempotency_key,
+        initiated_at=payment.initiated_at,
+        created_at=payment.created_at,
+        updated_at=payment.updated_at,
+    )
+
+def orm_to_transaction(row: OrmTransaction) -> Transaction:
+    return Transaction(
+        transaction_id=row.id,
+        payment_id=row.payment_id,
+        merchant_id=row.tenant_id,
+        type=TransactionType(row.txn_type),
+        status=TransactionStatusCode(row.txn_status),
+        amount=Money(row.amount, row.currency_id),
+        provider_transaction_id=row.provider_transaction_id,
+        created_at=_dt(row.created_at),
+    )
+
+
+def transaction_to_orm(tenant_id, transaction: Transaction) -> OrmTransaction:
+    return OrmTransaction(
+        id=transaction.transaction_id,
+        tenant_id=tenant_id,
+        payment_id=transaction.payment_id,
+        txn_type=transaction.type.value,
+        txn_status=transaction.status.value,
+        amount=transaction.amount.amount,
+        currency_id=transaction.amount.currency,
+        provider_transaction_id=transaction.provider_transaction_id,
+        created_at=transaction.created_at,
+    )
+
+
+def orm_to_refund(row: OrmRefund) -> Refund:
+    return Refund(
+        refund_id=row.id,
+        payment_id=row.payment_id,
+        merchant_id=row.tenant_id,
+        amount=Money(row.amount, row.currency_id),
+        status=RefundStatus(row.status),
+        reason=row.reason,
+        idempotency_key=row.idempotency_key,
+        created_at=_dt(row.created_at),
+        updated_at=_dt(row.updated_at),
+    )
+
+
+def refund_to_orm(refund: Refund) -> OrmRefund:
+    return OrmRefund(
+        id=refund.refund_id,
+        tenant_id=refund.merchant_id,
+        payment_id=refund.payment_id,
+        amount=refund.amount.amount,
+        currency_id=refund.amount.currency,
+        status=refund.status.value,
+        reason=refund.reason,
+        idempotency_key=refund.idempotency_key,
+        created_at=refund.created_at,
+        updated_at=refund.updated_at,
+    )
+
+
+def orm_to_idem_record(row: OrmIdempotencyRecord) -> IdempotencyRecord:
+    return IdempotencyRecord(
+        record_id=row.id,
+        idempotency_key=row.idem_key,
+        operation=row.operation,
+        state=IdempotencyState(row.state),
+        entity_type=row.entity_type,
+        entity_id=row.entity_id,
+        fingerprint=row.fingerprint,
+        result_ref=row.result_ref,
+        created_at=_dt(row.created_at),
+        completed_at=_dt(row.completed_at),
+    )
+
+
+def idem_record_to_orm(tenant_id, record: IdempotencyRecord) -> OrmIdempotencyRecord:
+    return OrmIdempotencyRecord(
+        id=record.record_id,
+        tenant_id=tenant_id,
+        idem_key=record.idempotency_key,
+        operation=record.operation,
+        scope=record.result_ref or "",
+        fingerprint=record.fingerprint,
+        state=record.state.value,
+        entity_type=record.entity_type,
+        entity_id=record.entity_id,
+        result_ref=record.result_ref,
+        created_at=record.created_at,
+        completed_at=record.completed_at,
+    )
+
+
+def audit_to_orm(tenant_id, event: AuditEvent) -> OrmAuditEvent:
+    return OrmAuditEvent(
+        id=event.audit_id,
+        tenant_id=tenant_id,
+        entity_type=event.entity_type,
+        entity_id=event.entity_id,
+        action=event.action.value,
+        actor_id=event.actor_id,
+        previous_state=event.previous_state,
+        current_state=event.current_state,
+        details=dict(event.details),
+        correlation_id=event.correlation_id,
+        occurred_at=event.occurred_at,
+    )
+
+
+def webhook_to_orm(tenant_id, event: WebhookEvent) -> OrmWebhookEvent:
+    return OrmWebhookEvent(
+        id=event.event_id,
+        tenant_id=tenant_id,
+        provider_id=event.provider_id,
+        provider_event_id=event.provider_event_id,
+        event_type="WEBHOOK",
+        status=event.status.value,
+        received_at=event.received_at,
+        processed_at=event.processed_at,
+        created_at=event.received_at,
+    )
+
+
+def orm_to_webhook(row: OrmWebhookEvent) -> WebhookEvent:
+    return WebhookEvent(
+        event_id=row.id,
+        provider_id=row.provider_id,
+        provider_event_id=row.provider_event_id,
+        status=WebhookEventStatus(row.status),
+        received_at=_dt(row.received_at),
+        processed_at=_dt(row.processed_at),
+    )
+

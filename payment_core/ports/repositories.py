@@ -1,0 +1,179 @@
+"""Payment core — Repository & Unit-of-Work ports (Task 10).
+
+These are the strict contracts every persistence implementation (SQLAlchemy on
+the FastAPI side, Django ORM on the Django side) must satisfy. The rules:
+
+* **Domain-only signatures.** Every method deals in ``payment_core`` domain
+  entities and plain ``UUID``/``str`` values — never an ORM model type. The
+  concrete implementations convert to/from their own ORM models at the edge
+  (``ports`` → domain, and domain → ORM), so no ORM type ever crosses this
+  boundary.
+* **Framework-free.** This module imports no ORM, no web framework, and no
+  provider SDK. The ``txn`` first argument is deliberately untyped
+  (duck-typed): it is the framework's transaction/session handle
+  (SQLAlchemy ``Session`` / Django ``transaction.atomic`` block) and is passed
+  straight through to the concrete implementation.
+* **Row locking is the repository's job.** State-changing flows must call
+  ``get_for_update`` (a ``SELECT ... FOR UPDATE``) so Section 32's
+  lock → validate → apply → audit → commit is honoured.
+
+The ``UnitOfWork`` protocol ties the six repositories to one transaction and
+exposes ``commit()`` / ``rollback()`` so the shared workflows in
+``payment_core.services.repository_workflows`` run identically on both
+frameworks (GLOBAL_RULES: no duplicated business logic).
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from uuid import UUID
+
+from payment_core.domain.audit_event import AuditEvent
+from payment_core.domain.idempotency_record import IdempotencyRecord
+from payment_core.domain.payment import Payment
+from payment_core.domain.refund import Refund
+from payment_core.domain.transaction import Transaction
+from payment_core.domain.webhook_event import WebhookEvent
+
+if TYPE_CHECKING:  # pragma: no cover - import-time only
+    from payment_core.services.idempotent_operations import IdempotentOperation
+
+__all__ = [
+    "PaymentRepository",
+    "TransactionRepository",
+    "RefundRepository",
+    "IdempotencyRepository",
+    "WebhookEventRepository",
+    "AuditEventRepository",
+    "UnitOfWork",
+]
+
+
+@runtime_checkable
+class PaymentRepository(Protocol):
+    """Persistence for the ``Payment`` aggregate (domain-only)."""
+
+    def get(self, txn, payment_id: UUID) -> Payment | None: ...
+
+    def get_for_update(self, txn, payment_id: UUID) -> Payment | None:
+        """Fetch a payment AND acquire a row lock (``SELECT ... FOR UPDATE``).
+
+        Must be used before any state-changing validation so concurrent
+        transitions serialize instead of both "winning" (Section 32).
+        """
+        ...
+
+    def get_by_idempotency_key(
+        self, txn, tenant_id: UUID, idempotency_key: str
+    ) -> Payment | None: ...
+
+    def create(self, txn, payment: Payment) -> Payment:
+        """Insert a new payment (typically in ``CREATED`` state)."""
+        ...
+
+    def save(self, txn, payment: Payment) -> Payment:
+        """Persist a state-machine-produced payment (status/audit trail)."""
+        ...
+
+
+@runtime_checkable
+class TransactionRepository(Protocol):
+    """Append-only money-movement ledger for a payment."""
+
+    def append(self, txn, tenant_id: UUID, transaction: Transaction) -> Transaction:
+        """Insert a new immutable transaction record."""
+        ...
+
+
+@runtime_checkable
+class RefundRepository(Protocol):
+    """Persistence for refunds."""
+
+    def get(self, txn, refund_id: UUID) -> Refund | None: ...
+
+    def create(self, txn, refund: Refund) -> Refund: ...
+
+
+@runtime_checkable
+class IdempotencyRepository(Protocol):
+    """Row-level access to ``idempotency_records``.
+
+    The atomic check-or-create orchestration lives in
+    ``payment_core.services.postgres_idempotency.PostgresIdempotencyService``;
+    this port is the lower-level row CRUD both the service and later tasks
+    (Task 07 wiring) can rely on.
+    """
+
+    def get(
+        self,
+        txn,
+        tenant_id: UUID,
+        key: str,
+        operation: IdempotentOperation,
+    ) -> IdempotencyRecord | None: ...
+
+    def create(
+        self,
+        txn,
+        tenant_id: UUID,
+        record: IdempotencyRecord,
+    ) -> IdempotencyRecord:
+        """Insert an in-flight idempotency record.
+
+        Must raise :class:`payment_core.exceptions.IdempotencyConflictError`
+        when the ``(tenant_id, idem_key, operation)`` unique constraint is
+        violated (a concurrent identical request won the INSERT).
+        """
+        ...
+
+    def mark_completed(
+        self,
+        txn,
+        tenant_id: UUID,
+        key: str,
+        operation: IdempotentOperation,
+        result_ref: str,
+    ) -> None: ...
+
+
+@runtime_checkable
+class WebhookEventRepository(Protocol):
+    """Append-only persistence for inbound provider webhook events."""
+
+    def append(self, txn, tenant_id: UUID, event: WebhookEvent) -> WebhookEvent: ...
+
+    def get_by_provider_event_id(
+        self, txn, provider_event_id: str
+    ) -> WebhookEvent | None:
+        """Used for replay/dedup checks (Task 12)."""
+        ...
+
+
+@runtime_checkable
+class AuditEventRepository(Protocol):
+    """Append-only audit trail (never updated, never deleted)."""
+
+    def append(self, txn, tenant_id: UUID, event: AuditEvent) -> AuditEvent: ...
+
+
+@runtime_checkable
+class UnitOfWork(Protocol):
+    """One DB transaction exposing all six repositories.
+
+    Concrete implementations wrap a single framework transaction (SQLAlchemy
+    ``Session`` / Django ``transaction.atomic``) and expose it as ``txn`` so
+    the shared payment_core workflows can orchestrate lock → validate →
+    apply → audit → commit identically on both frameworks.
+    """
+
+    txn: object
+    payments: PaymentRepository
+    transactions: TransactionRepository
+    refunds: RefundRepository
+    idempotency: IdempotencyRepository
+    webhook_events: WebhookEventRepository
+    audit_events: AuditEventRepository
+
+    def __enter__(self) -> "UnitOfWork": ...
+    def __exit__(self, exc_type, exc_value, traceback) -> None: ...
+    def commit(self) -> None: ...
+    def rollback(self) -> None: ...

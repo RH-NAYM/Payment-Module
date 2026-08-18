@@ -1,0 +1,116 @@
+"""Django settings for the payment gateway Django gateway (Task 09).
+
+The Django ORM here implements the SAME logical schema as the FastAPI/SQLAlchemy
+side (``docs/05_ERD.md``). See ``docs/06_SCHEMA_PARITY.md`` for the parity
+strategy and the deliberate divergences (index/constraint naming, default
+generation style).
+
+Security note: the SECRET_KEY / DB credentials here are development defaults so
+the repo runs out-of-the-box. Production values MUST come from environment /
+secret store (Task 15 + Task 20); never hardcode prod secrets.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+SECRET_KEY = os.environ.get(
+    "DJANGO_SECRET_KEY",
+    "dev-only-insecure-key-do-not-use-in-production-task09",
+)
+
+DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+
+ALLOWED_HOSTS = ["*"]  # dev only; tightened in Task 15/20.
+
+INSTALLED_APPS = [
+    "django.contrib.contenttypes",
+    "django.contrib.auth",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "django.contrib.admin",
+    # Gateway apps (each owns part of the 22-table logical schema).
+    "django_gateway.apps.core",
+    "django_gateway.apps.merchants",
+    "django_gateway.apps.providers",
+    "django_gateway.apps.authentication",
+    "django_gateway.apps.payments",
+    "django_gateway.apps.webhooks",
+    "django_gateway.apps.reconciliation",
+    "django_gateway.apps.audit",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+]
+
+ROOT_URLCONF = "django_gateway.config.urls"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.debug",
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+WSGI_APPLICATION = "django_gateway.config.wsgi.application"
+ASGI_APPLICATION = "django_gateway.config.asgi.application"
+
+# --- Database ---------------------------------------------------------------
+# The single logical schema (docs/05_ERD.md) lives on shared PostgreSQL. The
+# connection is configured via DATABASE_URL (env) with a dev default matching
+# the FastAPI alembic.ini. Only migrations change schema.
+_DATABASE_URL = os.environ.get(
+    "DATABASE_URL",
+    "postgresql://gateway:gateway@localhost:5432/payment_gateway",
+)
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+    }
+}
+
+if _DATABASE_URL.startswith("postgres"):
+    import urllib.parse
+
+    parsed = urllib.parse.urlparse(_DATABASE_URL)
+    DATABASES["default"].update(
+        {
+            "NAME": parsed.path.lstrip("/"),
+            "USER": parsed.username,
+            "PASSWORD": parsed.password,
+            "HOST": parsed.hostname,
+            "PORT": parsed.port,
+        }
+    )
+
+AUTH_PASSWORD_VALIDATORS: list[dict] = []
+
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = "UTC"
+USE_I18N = True
+USE_TZ = True
+
+STATIC_URL = "static/"
+
+# Not used (every domain PK is a UUID), but Django requires it.
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

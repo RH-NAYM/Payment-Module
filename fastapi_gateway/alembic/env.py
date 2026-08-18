@@ -21,6 +21,12 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+# Allow the connection string to come from the environment so no credentials
+# are hardcoded in the repo (see alembic.ini). DATABASE_URL wins over the ini.
+_database_url = os.environ.get("DATABASE_URL")
+if _database_url:
+    config.set_main_option("sqlalchemy.url", _database_url)
+
 target_metadata = Base.metadata
 
 

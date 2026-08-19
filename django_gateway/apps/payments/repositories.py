@@ -56,6 +56,16 @@ class DjangoPaymentRepository:
         )
         return orm_to_payment(row) if row is not None else None
 
+    def get_by_provider_payment_id(
+        self, txn, provider_payment_id: str
+    ) -> Payment | None:
+        row = (
+            OrmPayment.objects.using(txn)
+            .filter(provider_payment_id=provider_payment_id)
+            .first()
+        )
+        return orm_to_payment(row) if row is not None else None
+
     def create(self, txn, payment: Payment) -> Payment:
         row = payment_to_orm(payment)
         row.save(using=txn)

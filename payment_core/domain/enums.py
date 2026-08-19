@@ -97,12 +97,22 @@ class RefundStatus(str, Enum):
 
 
 class WebhookEventStatus(str, Enum):
+    """Lifecycle of an inbound webhook through the §13 pipeline.
+
+    ``RECEIVED`` -> ``VALIDATED`` -> ``PROCESSING`` -> ``APPLIED`` (success),
+    or ``RETRYING``/``DEAD_LETTERED`` (retry engine), or a terminal stop:
+    ``REJECTED``, ``DUPLICATE_IGNORED``, ``FAILED``.
+    """
+
     RECEIVED = "RECEIVED"
+    VALIDATED = "VALIDATED"
     PROCESSING = "PROCESSING"
     APPLIED = "APPLIED"
     FAILED = "FAILED"
     REJECTED = "REJECTED"
     DUPLICATE_IGNORED = "DUPLICATE_IGNORED"
+    RETRYING = "RETRYING"
+    DEAD_LETTERED = "DEAD_LETTERED"
 
 
 class SettlementStatus(str, Enum):

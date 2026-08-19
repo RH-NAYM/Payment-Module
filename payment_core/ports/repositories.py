@@ -24,6 +24,7 @@ frameworks (GLOBAL_RULES: no duplicated business logic).
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from uuid import UUID
 
@@ -65,6 +66,16 @@ class PaymentRepository(Protocol):
     def get_by_idempotency_key(
         self, txn, tenant_id: UUID, idempotency_key: str
     ) -> Payment | None: ...
+
+    def get_by_provider_payment_id(
+        self, txn, provider_payment_id: str
+    ) -> Payment | None:
+        """Fetch a payment by the provider's identifier.
+
+        Used by the webhook pipeline (Task 12) to resolve which local payment a
+        provider notification refers to before verifying/applying it.
+        """
+        ...
 
     def create(self, txn, payment: Payment) -> Payment:
         """Insert a new payment (typically in ``CREATED`` state)."""
@@ -145,6 +156,22 @@ class WebhookEventRepository(Protocol):
         self, txn, provider_event_id: str
     ) -> WebhookEvent | None:
         """Used for replay/dedup checks (Task 12)."""
+        ...
+
+    def update_status(
+        self,
+        txn,
+        event_id: UUID,
+        status: WebhookEventStatus,
+        *,
+        processed_at: datetime | None = None,
+    ) -> None:
+        """Advance a webhook event's status through the §13 pipeline.
+
+        Lets the pipeline expose ``received/validated/processing/applied/
+        rejected/duplicate/failed/retrying/dead-lettered`` on the persisted row
+        without re-appending (webhook rows are not soft-deleted).
+        """
         ...
 
 

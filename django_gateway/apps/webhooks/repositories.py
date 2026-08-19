@@ -27,3 +27,27 @@ class DjangoWebhookEventRepository:
             .first()
         )
         return orm_to_webhook(row) if row is not None else None
+
+    def update_status(
+        self,
+        txn,
+        event_id: UUID,
+        status,
+        *,
+        processed_at=None,
+    ) -> None:
+        from datetime import datetime, timezone
+
+        from payment_core.domain.enums import WebhookEventStatus
+
+        values = {"status": status.value}
+        terminal = (
+            WebhookEventStatus.APPLIED,
+            WebhookEventStatus.FAILED,
+            WebhookEventStatus.REJECTED,
+            WebhookEventStatus.DUPLICATE_IGNORED,
+            WebhookEventStatus.DEAD_LETTERED,
+        )
+        if processed_at is not None or status in terminal:
+            values["processed_at"] = processed_at or datetime.now(timezone.utc)
+        OrmWebhookEvent.objects.using(txn).filter(id=event_id).update(**values)

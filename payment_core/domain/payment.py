@@ -37,6 +37,7 @@ class Payment:
     status: PaymentStatus
     # --- Section 9 traceability -------------------------------------------
     customer_id: UUID | None = None
+    order_id: UUID | None = None  # the merchant's order this payment settles
     provider_id: UUID | None = None
     provider_payment_id: str | None = None  # provider-side transaction id
     last_transaction_id: UUID | None = None  # most recent internal transaction

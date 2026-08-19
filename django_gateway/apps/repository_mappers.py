@@ -190,6 +190,9 @@ def webhook_to_orm(tenant_id, event: WebhookEvent) -> OrmWebhookEvent:
         received_at=event.received_at,
         processed_at=event.processed_at,
         created_at=event.received_at,
+        # Task 12 retention: persist the redacted payload + signature.
+        payload=dict(event.payload) if event.payload else None,
+        signature=event.signature,
     )
 
 
@@ -201,5 +204,7 @@ def orm_to_webhook(row: OrmWebhookEvent) -> WebhookEvent:
         status=WebhookEventStatus(row.status),
         received_at=_dt(row.received_at),
         processed_at=_dt(row.processed_at),
+        payload=dict(row.payload) if row.payload else None,
+        signature=row.signature,
     )
 

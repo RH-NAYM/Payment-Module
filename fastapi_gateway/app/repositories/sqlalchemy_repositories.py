@@ -18,6 +18,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from payment_core.domain.audit_event import AuditEvent
+from payment_core.domain.enums import WebhookEventStatus
 from payment_core.domain.idempotency_record import IdempotencyRecord
 from payment_core.domain.payment import Payment
 from payment_core.domain.refund import Refund
@@ -68,6 +69,15 @@ class SqlAlchemyPaymentRepository:
         stmt = select(OrmPayment).where(
             OrmPayment.tenant_id == tenant_id,
             OrmPayment.idempotency_key == idempotency_key,
+        )
+        row = txn.scalars(stmt).first()
+        return orm_to_payment(row) if row is not None else None
+
+    def get_by_provider_payment_id(
+        self, txn, provider_payment_id: str
+    ) -> Payment | None:
+        stmt = select(OrmPayment).where(
+            OrmPayment.provider_payment_id == provider_payment_id
         )
         row = txn.scalars(stmt).first()
         return orm_to_payment(row) if row is not None else None
@@ -194,6 +204,30 @@ class SqlAlchemyWebhookEventRepository:
         )
         row = txn.scalars(stmt).first()
         return orm_to_webhook(row) if row is not None else None
+
+    def update_status(
+        self,
+        txn,
+        event_id: UUID,
+        status: WebhookEventStatus,
+        *,
+        processed_at=None,
+    ) -> None:
+        from datetime import datetime as _dt, timezone
+
+        values: dict = {"status": status.value}
+        if processed_at is not None or status in (
+            WebhookEventStatus.APPLIED,
+            WebhookEventStatus.FAILED,
+            WebhookEventStatus.REJECTED,
+            WebhookEventStatus.DUPLICATE_IGNORED,
+            WebhookEventStatus.DEAD_LETTERED,
+        ):
+            values["processed_at"] = processed_at or _dt.now(timezone.utc)
+        txn.execute(
+            update(OrmWebhookEvent).where(OrmWebhookEvent.id == event_id).values(**values)
+        )
+        txn.flush()
 
 
 class SqlAlchemyAuditEventRepository:

@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
+from typing import Mapping
+
 
 from payment_core.domain.clock import utcnow
 from payment_core.domain.enums import WebhookEventStatus
@@ -30,6 +32,12 @@ class WebhookEvent:
     # retained to avoid persisting something sensitive or unverifiable.
     payload_hash: str | None = None
     error: str | None = None
+    # Task 12: a REDACTED copy of the raw payload may be persisted by the webhook
+    # pipeline for retention; the raw, unredacted body is never stored here.
+    payload: Mapping | None = None
+    signature: str | None = None
+    timestamp: str | None = None
+
     received_at: datetime = field(default_factory=utcnow)
     processed_at: datetime | None = None
 

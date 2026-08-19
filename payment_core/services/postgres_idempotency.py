@@ -102,7 +102,15 @@ class PostgresIdempotencyService(IdempotencyService):
             now = datetime.now(timezone.utc)
             cur.execute(
                 _INSERT_SQL,
-                (str(self.tenant_id), key, operation.value, scope, request_fingerprint, now),
+                (
+                    str(uuid4()),
+                    str(self.tenant_id),
+                    key,
+                    operation.value,
+                    scope,
+                    request_fingerprint,
+                    now,
+                ),
             )
             row = cur.fetchone()
             if row is not None:

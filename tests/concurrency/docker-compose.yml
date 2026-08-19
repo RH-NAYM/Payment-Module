@@ -1,0 +1,16 @@
+# Local PostgreSQL for the Task 10 concurrency tests (tests/concurrency).
+# Usage: docker compose -f tests/concurrency/docker-compose.yml up -d
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: gateway
+      POSTGRES_DB: payment_gateway_test
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d payment_gateway_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

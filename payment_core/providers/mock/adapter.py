@@ -332,7 +332,13 @@ class MockProvider(BasePaymentProvider):
         ``verify_webhook``/``parse_webhook`` consumable from one request object,
         which is what the Task 12 pipeline passes.
         """
+        # The envelope's inner body, whether the envelope is the in-process
+        # dataclass (attribute) or a decoded JSON object (key). Checking only the
+        # attribute would silently sign the WHOLE envelope for an HTTP delivery,
+        # which then fails to verify against a signature computed over the body.
         inner = getattr(payload, "payload", None)
+        if inner is None and isinstance(payload, Mapping):
+            inner = payload.get("payload")
         if isinstance(inner, Mapping):
             return inner
         if isinstance(payload, Mapping):
@@ -351,35 +357,73 @@ class MockProvider(BasePaymentProvider):
         return hmac.compare_digest((signature or ""), expected)
 
     def parse_webhook(self, payload: object) -> MockParsedWebhook:
+        """Normalize a delivery into the shape the Task 12 pipeline consumes.
+
+        Accepts either the in-process :class:`MockWebhookPayload` envelope or the
+        decoded JSON body an HTTP transport hands over — a real adapter has to cope
+        with the latter, since that is all that arrives over the wire. Reading the
+        envelope's fields through one accessor keeps both paths on one code path
+        rather than two that can drift.
+        """
         self.require_supported(Capability.WEBHOOK_PARSING)
-        webhook = payload  # MockWebhookPayload
-        body = dict(webhook.payload)
-        status = ProviderStatus(body["status"])
+
+        def field(name: str) -> object:
+            if isinstance(payload, Mapping):
+                return payload.get(name)
+            return getattr(payload, name, None)
+
+        inner = field("payload")
+        if not isinstance(inner, Mapping):
+            raise MockProviderError(
+                "webhook delivery carries no payload object to parse",
+                code="VALIDATION",
+                http_status=400,
+            )
+        body = dict(inner)
+        try:
+            status = ProviderStatus(body["status"])
+        except (KeyError, ValueError) as exc:
+            raise MockProviderError(
+                "webhook payload carries no recognizable provider status",
+                code="VALIDATION",
+                http_status=400,
+            ) from exc
         return MockParsedWebhook(
-            event_id=webhook.event_id,
-            event_type=webhook.event_type,
-            provider_payment_id=webhook.provider_payment_id,
+            event_id=str(field("event_id") or ""),
+            event_type=str(field("event_type") or ""),
+            provider_payment_id=str(field("provider_payment_id") or ""),
             provider_status=status,
-            payload=webhook.payload,
+            payload=body,
         )
 
     def emit_webhook(
         self,
         provider_payment_id: str,
         event_type: str = "payment.completed",
+        *,
+        timestamp: str | None = None,
     ) -> MockWebhookPayload:
         """Simulate the provider delivering a webhook for a known payment.
 
         The ``event_id`` is deterministic in ``(provider_payment_id, event_type)``
         so calling this twice yields the *same* event — the basis for duplicate
-        and delayed webhook scenarios. The payload is signed with the mock's
-        webhook secret so :meth:`verify_webhook` is meaningful.
+        and delayed webhook scenarios. Note that determinism lives in the event
+        id, not the clock, so the timestamp is free to vary.
+
+        The default timestamp is deliberately a fixed past instant, which makes a
+        default delivery *stale* under a realistic freshness window — handy for
+        exercising §14's replay rejection. Pass ``timestamp`` (e.g. "now") when
+        the test needs a delivery that a production-sized window accepts.
+
+        The payload is signed over the given timestamp, so a caller cannot
+        re-stamp a delivery after the fact without breaking the signature — which
+        is exactly the property replay protection relies on.
         """
         state = self._get_payment_or_404(provider_payment_id)
         event_id = hashlib.sha256(
             f"{provider_payment_id}:{event_type}".encode("utf-8")
         ).hexdigest()[:24]
-        timestamp = "2026-08-19T00:00:00Z"  # fixed for determinism
+        timestamp = timestamp or "2026-08-19T00:00:00Z"
         payload: Mapping[str, str] = {
             "provider_payment_id": provider_payment_id,
             "event_type": event_type,

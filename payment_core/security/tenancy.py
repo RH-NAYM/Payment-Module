@@ -46,6 +46,7 @@ Framework-free: stdlib only.
 """
 from __future__ import annotations
 
+import inspect
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -307,19 +308,25 @@ class TenantScopedRepository:
 
     Wraps the repository and enforces, on every call:
 
-    1. the tenant is injected into parameters that take one (``tenant_id``), so
-       it cannot be omitted;
-    2. every returned entity's owner is verified (:func:`require_same_tenant`),
-       so a lookup keyed on something other than our id — a provider's payment
-       id, say — still cannot cross tenants;
-    3. lists are filtered the same way, element by element.
+    1. **The tenant argument is controlled.** If the wrapped method has a
+       ``tenant_id`` parameter, the wrapper fills it in from the context when it
+       was omitted, and raises :exc:`CrossTenantAccessError` when a caller passed
+       a *different* tenant. So an append cannot be aimed at another tenant, and a
+       tenant-filtered query cannot be called unfiltered.
+    2. **Every returned entity's owner is verified** (:func:`require_same_tenant`),
+       so a lookup keyed on something other than our id — a provider's payment id,
+       say — still cannot cross tenants. Lists are checked element by element.
+    3. An entity that exposes **no** owner field (``AuditEvent``, whose tenant is
+       the ``append`` argument rather than a field) is allowed through only when
+       the call *did* carry a verified ``tenant_id`` argument. Otherwise it is
+       refused, so an unscopeable read cannot slip past.
 
     Unknown attributes are refused rather than forwarded: a new repository method
     must be reviewed against this wrapper before it becomes reachable, instead of
     silently inheriting no protection.
     """
 
-    #: Parameter names the wrapper fills in from the context.
+    #: Parameter names the wrapper controls.
     _TENANT_PARAMS = ("tenant_id",)
 
     def __init__(
@@ -351,28 +358,78 @@ class TenantScopedRepository:
                 "a tenant-scoped repository forwards only reviewed methods."
             )
 
+        tenant_param = self._tenant_parameter(target)
+
         def scoped(*args: Any, **kwargs: Any) -> Any:
-            for parameter in self._TENANT_PARAMS:
-                if parameter in kwargs and kwargs[parameter] is None:
-                    kwargs[parameter] = self._context.tenant_id
+            if tenant_param is not None:
+                args, kwargs = self._apply_tenant(target, tenant_param, args, kwargs)
             result = target(*args, **kwargs)
-            return self._verify(result)
+            return self._verify(result, tenant_argument_checked=tenant_param is not None)
 
         scoped.__name__ = name
         scoped.__doc__ = getattr(target, "__doc__", None)
         return scoped
 
-    def _verify(self, result: Any) -> Any:
+    @staticmethod
+    def _tenant_parameter(target: Callable[..., Any]) -> str | None:
+        """The name of the callable's tenant parameter, if it has one."""
+        try:
+            signature = inspect.signature(target)
+        except (TypeError, ValueError):  # pragma: no cover - builtins
+            return None
+        for name in TenantScopedRepository._TENANT_PARAMS:
+            if name in signature.parameters:
+                return name
+        return None
+
+    def _apply_tenant(
+        self,
+        target: Callable[..., Any],
+        parameter: str,
+        args: tuple,
+        kwargs: dict,
+    ) -> tuple[tuple, dict]:
+        """Force the tenant argument to this context's tenant.
+
+        A caller that supplied a different tenant is refused rather than silently
+        corrected — quietly rewriting it would hide a genuine bug (or attack) in
+        the calling code.
+        """
+        signature = inspect.signature(target)
+        bound = signature.bind_partial(*args, **kwargs)
+        supplied = bound.arguments.get(parameter)
+        if supplied is None:
+            if self._context.tenant_id is None:
+                # A cross-tenant platform context cannot narrow the query, and
+                # must not be silently turned into a single-tenant one.
+                return args, kwargs
+            bound.arguments[parameter] = self._context.tenant_id
+        elif not self._context.owns(supplied):
+            raise CrossTenantAccessError(
+                entity_type=self._entity_type,
+                entity_id="<query>",
+                owner_tenant_id=supplied,
+                acting_tenant_id=self._context.tenant_id,
+            )
+        return bound.args, bound.kwargs
+
+    def _verify(self, result: Any, *, tenant_argument_checked: bool = False) -> Any:
         """Ownership-check whatever came back, however it is shaped."""
         if result is None or isinstance(result, (bool, int, str, bytes, UUID)):
             return result
         if isinstance(result, (list, tuple)):
             return type(result)(
-                require_same_tenant(self._context, item, entity_type=self._entity_type)
-                for item in result
+                self._verify_one(item, tenant_argument_checked) for item in result
             )
+        return self._verify_one(result, tenant_argument_checked)
+
+    def _verify_one(self, entity: Any, tenant_argument_checked: bool) -> Any:
+        if _owner_of(entity) is _NO_OWNER and tenant_argument_checked:
+            # Its tenant was the (already verified) call argument — e.g. an
+            # AuditEvent, which carries no tenant field of its own.
+            return entity
         return require_same_tenant(
-            self._context, result, entity_type=self._entity_type
+            self._context, entity, entity_type=self._entity_type
         )
 
 

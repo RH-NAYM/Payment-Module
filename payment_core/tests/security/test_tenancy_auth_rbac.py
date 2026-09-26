@@ -170,7 +170,7 @@ class CrossTenantIsolationTests(unittest.TestCase):
             with self.assertRaises(CrossTenantAccessError):
                 uow.payments.get_for_update(uow.txn, self.payment_a.payment_id)
 
-    def test_list_results_are_filtered_element_by_element(self):
+    def test_a_tenant_filtered_query_is_forced_to_this_tenant(self):
         from payment_core.domain.clock import utcnow
 
         stale = make_payment(
@@ -178,11 +178,42 @@ class CrossTenantIsolationTests(unittest.TestCase):
         )
         object.__setattr__(stale, "updated_at", utcnow() - timedelta(days=1))
         self.store.seed_payment(stale)
+        # find_stale takes a tenant_id, so the wrapper injects this tenant's:
+        # tenant B's scan simply does not see tenant A's stuck payment.
+        with self._scoped_b() as uow:
+            found = uow.payments.find_stale(
+                uow.txn, (PaymentStatus.PENDING,), utcnow()
+            )
+        self.assertEqual(found, [])
+
+        with TenantScopedUnitOfWork(
+            FakeUnitOfWork(self.store), TenantContext.for_tenant(self.tenant_a)
+        ) as uow:
+            found = uow.payments.find_stale(
+                uow.txn, (PaymentStatus.PENDING,), utcnow()
+            )
+        self.assertEqual([p.payment_id for p in found], [stale.payment_id])
+
+    def test_passing_another_tenants_id_explicitly_is_refused(self):
+        # Quietly rewriting the argument would hide the bug; it raises instead.
         with self._scoped_b() as uow:
             with self.assertRaises(CrossTenantAccessError):
-                uow.payments.find_stale(
-                    uow.txn, (PaymentStatus.PENDING,), utcnow()
-                )
+                uow.payments.get_by_idempotency_key(uow.txn, self.tenant_a, "k-1")
+
+    def test_list_results_are_filtered_element_by_element(self):
+        # A query with no tenant parameter cannot be narrowed, so every element of
+        # the result is ownership-checked instead.
+        self.store.seed_payment(
+            make_payment(
+                merchant_id=self.tenant_a,
+                amount=AMOUNT,
+                provider_payment_id="prov_a2",
+                status=PaymentStatus.PENDING,
+            )
+        )
+        with self._scoped_b() as uow:
+            with self.assertRaises(CrossTenantAccessError):
+                uow.payments.get_by_provider_payment_id(uow.txn, "prov_a2")
 
     def test_the_owning_tenant_can_read_its_own_payment(self):
         scoped = TenantScopedUnitOfWork(

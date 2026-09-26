@@ -23,6 +23,10 @@ Design rules (GLOBAL_RULES):
   only be retried when the caller supplies the idempotency key that makes the
   retry safe; otherwise :exc:`UnsafeRetryError` is raised instead of silently
   risking a duplicate charge.
+The taxonomy itself lives in :mod:`payment_core.error_taxonomy`, a leaf module, so
+the exception hierarchy can declare each error's class without a circular import —
+one declaration, read here, rather than two tables that could disagree.
+
 * **Configurable, not hardcoded.** Attempts, backoff base/cap, multiplier,
   jitter and the retryable set all live on :class:`RetryPolicy`, which Tasks
   16/17 populate from configuration (§39).
@@ -36,9 +40,9 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field, replace
-from enum import Enum
 from typing import Callable, Mapping, Sequence
 
+from payment_core.error_taxonomy import DEFAULT_RETRYABLE, ErrorClass
 from payment_core.services.idempotent_operations import IdempotentOperation
 
 __all__ = [
@@ -54,30 +58,6 @@ __all__ = [
     "register_error_rule",
     "retryable_classes",
 ]
-
-
-class ErrorClass(str, Enum):
-    """The §15 error taxonomy every failure is mapped onto."""
-
-    TRANSIENT = "TRANSIENT"
-    PERMANENT = "PERMANENT"
-    AUTHENTICATION = "AUTHENTICATION"
-    RATE_LIMITED = "RATE_LIMITED"
-    PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE"
-    VALIDATION = "VALIDATION"
-    UNKNOWN = "UNKNOWN"
-
-
-#: The only classes retried unless a policy explicitly widens the set. Note that
-#: ``UNKNOWN`` is deliberately absent: an unclassified failure against a payment
-#: provider is treated as "do not repeat" until someone classifies it.
-DEFAULT_RETRYABLE: frozenset[ErrorClass] = frozenset(
-    {
-        ErrorClass.TRANSIENT,
-        ErrorClass.RATE_LIMITED,
-        ErrorClass.PROVIDER_UNAVAILABLE,
-    }
-)
 
 
 # ---------------------------------------------------------------------------

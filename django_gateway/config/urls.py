@@ -12,6 +12,8 @@ from django_gateway.apps import views
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("health", views.health, name="health"),
+    path("health/ready", views.readiness, name="readiness"),
+    path("metrics", views.metrics_endpoint, name="metrics"),
     path("api/v1/payments", views.payments_collection, name="payments"),
     path(
         "api/v1/payments/<str:payment_id>",

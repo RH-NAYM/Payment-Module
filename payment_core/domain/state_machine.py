@@ -230,15 +230,20 @@ class PaymentStateMachine:
         if not self.can_transition(current, target):
             raise InvalidStateTransitionError(current, target, reason=reason)
 
-        audit = AuditEvent(
-            audit_id=uuid4(),
-            action=AuditAction.STATE_TRANSITION,
-            entity_type="Payment",
-            entity_id=payment.payment_id,
-            actor_id=actor,
-            previous_state=current.value,
-            current_state=target.value,
-            details={"reason": reason} if reason else {},
+        # Task 19: the audit event is built by the one audit service, so it picks up
+        # the ambient actor, tenant, correlation id and IP, and every detail value is
+        # redacted — without the state machine knowing anything about requests. An
+        # explicit ``actor`` argument still wins over the ambient one, because a
+        # background repair names itself.
+        from payment_core.services.audit import AuditService, current_audit_context
+
+        context = current_audit_context()
+        audit = AuditService().state_transition(
+            payment_id=payment.payment_id,
+            previous=current,
+            current=target,
+            reason=reason,
+            context=context.merged(actor_id=actor) if actor else context,
         )
 
         return replace(

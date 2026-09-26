@@ -24,6 +24,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
+from payment_core.exceptions import ProviderCapabilityError
 from payment_core.domain import Payment
 from payment_core.money import Money
 
@@ -59,23 +60,13 @@ class Capability(str, Enum):
     RECONCILIATION = "RECONCILIATION"
 
 
-class NotSupportedError(Exception):
-    """Raised when a capability is invoked on a provider that lacks it.
-
-    Carries the provider name and the capability requested so callers and the
-    eventual audit/logging tooling can report exactly what was attempted. A
-    provider is never forced to implement an unsupported operation with fake
-    success logic — it is expected to let this error propagate instead.
-    """
-
-    def __init__(self, provider_name: str, capability: str) -> None:
-        self.provider_name = provider_name
-        self.capability = capability
-        super().__init__(
-            f"Provider {provider_name!r} does not support capability "
-            f"{capability!r}. Call supports() before invoking an operation; "
-            "never fake an unsupported success."
-        )
+# The capability error comes from the Task 19 hierarchy
+# (:class:`payment_core.exceptions.ProviderCapabilityError`), re-exported under its
+# historical name so existing ``except NotSupportedError`` clauses keep working. It
+# carries the provider name and the requested capability, so the audit trail can
+# report exactly what was attempted — a provider is never forced to implement an
+# unsupported operation with fake success logic.
+NotSupportedError = ProviderCapabilityError
 
 
 def require_supported(provider: "PaymentProvider", capability: Capability) -> None:

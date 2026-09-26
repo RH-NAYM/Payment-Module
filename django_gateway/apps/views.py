@@ -47,6 +47,12 @@ from payment_core.services.repository_workflows import (
     PaymentNotFoundError,
     create_payment_idempotently,
 )
+from payment_core.services.observability import (
+    HealthReport,
+    HealthStatus,
+    MetricName,
+    metrics,
+)
 from payment_core.services.webhook_pipeline import WebhookRequest
 
 from django_gateway.apps import services
@@ -55,6 +61,8 @@ from django_gateway.config.gateway_settings import get_gateway_settings
 
 __all__ = [
     "health",
+    "readiness",
+    "metrics_endpoint",
     "payments_collection",
     "payment_detail",
     "refunds_collection",
@@ -222,7 +230,11 @@ def _tenant(request: HttpRequest):
 # ---------------------------------------------------------------------------
 @api_view("GET")
 def health(request: HttpRequest) -> HttpResponse:
-    """Liveness. Reveals the service identity and nothing else."""
+    """Liveness: is this process alive? Reveals nothing but its identity.
+
+    Deliberately does **not** check dependencies — liveness failing tells an
+    orchestrator to restart the process, which cannot fix a database that is down.
+    """
     settings = get_gateway_settings()
     return _ok(
         {
@@ -232,6 +244,64 @@ def health(request: HttpRequest) -> HttpResponse:
             "version": "1",
         }
     )
+
+
+@api_view("GET")
+def readiness(request: HttpRequest) -> HttpResponse:
+    """Readiness: can this process serve traffic right now?
+
+    Checks its dependencies, so an instance that cannot reach PostgreSQL is taken out
+    of rotation instead of being sent requests it cannot serve.
+    """
+    checks = {"database": _database_health(), "provider": _provider_health()}
+    report = HealthReport.from_checks(checks)
+    return JsonResponse(
+        {"status": report.status, "checks": dict(report.checks)},
+        status=200 if report.is_ready else 503,
+    )
+
+
+def _database_health() -> str:
+    """Whether the authoritative datastore is reachable.
+
+    PostgreSQL is the source of truth, so its absence is not-ready, never merely
+    degraded.
+    """
+    try:
+        from django.db import connections
+
+        with connections["default"].cursor() as cursor:
+            cursor.execute("SELECT 1")
+        return HealthStatus.OK
+    except Exception:  # noqa: BLE001 - a probe reports, it does not raise
+        return HealthStatus.FAILING
+
+
+def _provider_health() -> str:
+    try:
+        services.get_provider()
+        return HealthStatus.OK
+    except RuntimeError:
+        return HealthStatus.FAILING
+
+
+@api_view("GET")
+def metrics_endpoint(request: HttpRequest) -> HttpResponse:
+    """The §29 instrumentation, as collected in-process.
+
+    TODO(REQUIRES INFRASTRUCTURE DECISION): no metrics backend has been chosen, so
+    this serves the raw snapshot rather than a Prometheus exposition or an OTLP push.
+    """
+    snapshot = metrics.snapshot()
+    snapshot["rates"] = {
+        "provider_error_rate": metrics.rate(
+            MetricName.PROVIDER_ERRORS, MetricName.PROVIDER_CALLS
+        ),
+        "webhook_rejection_rate": metrics.rate(
+            MetricName.WEBHOOK_REJECTED, MetricName.WEBHOOK_RECEIVED
+        ),
+    }
+    return JsonResponse(snapshot)
 
 
 # ---------------------------------------------------------------------------

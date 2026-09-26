@@ -41,6 +41,15 @@ from payment_core.contracts.api_v1 import (
 )
 
 from fastapi_gateway.app.core.errors import map_exception
+from payment_core.services.audit import AuditContext, audit_context
+from payment_core.services.observability import (
+    LogContext,
+    MetricName,
+    log_context,
+    metrics,
+    observe_duration,
+)
+
 from fastapi_gateway.app.infrastructure.http.client import (
     new_correlation_id,
     set_correlation_id,
@@ -81,8 +90,22 @@ class CorrelationIdMiddleware(BaseHTTPMiddleware):
         token = set_correlation_id(cid)
         started = time.monotonic()
         try:
-            response = await call_next(request)
+            # §67: establishing the log context here means every line emitted
+            # downstream — including from payment_core, which knows nothing about
+            # HTTP — carries the same correlation id without anyone threading it
+            # through. observe_duration records the request latency either way,
+            # including when the handler raises.
+            with log_context(
+                LogContext(request_id=cid, correlation_id=cid)
+            ), observe_duration(
+                MetricName.HTTP_REQUEST_MS, attributes={"path": request.url.path}
+            ):
+                response = await call_next(request)
+                response.headers[CORRELATION_HEADER] = cid
+                return response
         finally:
+            # In a finally, so a request that raised is still logged — the failures
+            # are the lines you most want.
             logger.info(
                 "http_request",
                 extra={
@@ -90,14 +113,17 @@ class CorrelationIdMiddleware(BaseHTTPMiddleware):
                     "method": request.method,
                     "path": request.url.path,
                     "correlation_id": cid,
-                    "elapsed_ms": (time.monotonic() - started) * 1000,
+                    "duration_ms": (time.monotonic() - started) * 1000,
                 },
             )
-            from fastapi_gateway.app.infrastructure.http import client as _client
+            _reset_correlation_id(token)
 
-            _client._correlation_id.reset(token)
-        response.headers[CORRELATION_HEADER] = cid
-        return response
+
+def _reset_correlation_id(token: object) -> None:
+    """Restore the previous correlation id for this context."""
+    from fastapi_gateway.app.infrastructure.http import client as _client
+
+    _client._correlation_id.reset(token)
 
 
 class AuthenticationMiddleware(BaseHTTPMiddleware):
@@ -129,11 +155,28 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
         try:
             actor, context = await self._authenticate(request)
         except AuthenticationError as error:
+            metrics.add(MetricName.AUTH_FAILED)
             return _error_response(request, error)
 
         request.state.actor = actor
         request.state.tenant_context = context
-        return await call_next(request)
+        cid = getattr(request.state, "correlation_id", None)
+        # The audit context is established from the *verified* credential, so every
+        # audit row written downstream is attributed correctly without each service
+        # being handed the actor.
+        with audit_context(
+            AuditContext(
+                actor_id=actor.actor_id,
+                tenant_id=actor.tenant_id,
+                correlation_id=cid,
+                request_id=cid,
+                ip_address=request.client.host if request.client else None,
+                user_agent=request.headers.get("User-Agent"),
+            )
+        ), log_context(
+            tenant_id=str(actor.tenant_id) if actor.tenant_id else None
+        ):
+            return await call_next(request)
 
     async def _authenticate(self, request: Request) -> tuple[Actor, TenantContext]:
         authorization = request.headers.get("Authorization", "")
@@ -209,6 +252,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         try:
             self._limiter_factory(request).enforce(category, identity)
         except RateLimitExceeded as error:
+            metrics.add(
+                MetricName.RATE_LIMITED, attributes={"category": category.value}
+            )
             response = _error_response(request, error)
             response.headers["Retry-After"] = str(error.retry_after_seconds)
             return response

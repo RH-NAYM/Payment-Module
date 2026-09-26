@@ -120,3 +120,22 @@ STATIC_URL = "static/"
 
 # Not used (every domain PK is a UUID), but Django requires it.
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+
+# --- Structured logging (Task 19, §30) --------------------------------------
+# The SAME formatter the FastAPI gateway uses, so both services emit one field set
+# (queryable across them) and — more importantly — both inherit one redaction
+# implementation rather than two that could drift.
+from payment_core.services.observability import configure_logging as _configure_logging  # noqa: E402
+from django_gateway.config.gateway_settings import get_gateway_settings as _gateway_settings  # noqa: E402
+
+_settings = _gateway_settings()
+_configure_logging(
+    service=_settings.SERVICE_NAME,
+    environment=_settings.ENVIRONMENT,
+    level=os.environ.get("LOG_LEVEL", "INFO"),
+)
+
+# Django's own dictConfig would replace the handlers installed above, so it is
+# disabled: one logging configuration, not two fighting each other.
+LOGGING_CONFIG = None

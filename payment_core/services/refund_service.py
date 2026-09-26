@@ -49,16 +49,27 @@ from payment_core.domain.enums import (
 from payment_core.domain.payment import Payment
 from payment_core.domain.refund import Refund
 from payment_core.domain.transaction import Transaction
+from payment_core.exceptions import (
+    MissingIdempotencyKeyError,
+    PaymentNotFoundError,
+    RefundCeilingExceededError,
+    RefundError,
+    RefundNotAllowedError,
+    RefundNotFoundError,
+)
 from payment_core.money import Money
 from payment_core.ports.payment_provider import Capability, require_supported
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.services.idempotency import IdempotencyService
 from payment_core.services.idempotent_operations import IdempotentOperation
+from payment_core.services.audit import AuditService
+from payment_core.services.observability import MetricName, metrics as _metrics
 from payment_core.services.repository_workflows import execute_state_transition
 
 __all__ = [
     "RefundError",
     "RefundCeilingExceeded",
+    "RefundCeilingExceededError",
     "RefundNotAllowedError",
     "RefundNotFoundError",
     "MissingIdempotencyKeyError",
@@ -78,65 +89,12 @@ NON_CONSUMING_REFUND_STATUSES: frozenset[RefundStatus] = frozenset(
 )
 
 
-class RefundError(Exception):
-    """Base class for every refund refusal (formalized further in Task 19)."""
-
-
-class RefundCeilingExceeded(RefundError):
-    """The requested refund would push total refunds past the captured amount.
-
-    Carries the three numbers involved so the caller, the audit trail and the
-    eventual API error body can state exactly why — never a bare message.
-    """
-
-    def __init__(
-        self,
-        *,
-        payment_id: UUID,
-        requested: Money,
-        already_refunded: Money,
-        captured: Money,
-    ) -> None:
-        self.payment_id = payment_id
-        self.requested = requested
-        self.already_refunded = already_refunded
-        self.captured = captured
-        self.headroom = captured - already_refunded
-        super().__init__(
-            f"Refund of {requested} would exceed the captured amount for payment "
-            f"{payment_id}: {already_refunded} already refunded of {captured} "
-            f"captured, leaving {self.headroom} available."
-        )
-
-
-class RefundNotAllowedError(RefundError):
-    """The payment is not in a state from which a refund may be requested."""
-
-    def __init__(self, payment_id: UUID, status: PaymentStatus) -> None:
-        self.payment_id = payment_id
-        self.status = status
-        super().__init__(
-            f"Payment {payment_id} is {status.value}; a refund may only be "
-            "requested for a payment whose funds were actually captured."
-        )
-
-
-class RefundNotFoundError(RefundError):
-    """A required refund row does not exist."""
-
-    def __init__(self, refund_id: UUID) -> None:
-        self.refund_id = refund_id
-        super().__init__(f"Refund {refund_id} not found")
-
-
-class MissingIdempotencyKeyError(RefundError):
-    """A refund was requested without the mandatory idempotency key."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            "A refund requires an idempotency key (IdempotentOperation.REFUND): "
-            "without one, a retried request could refund twice."
-        )
+# The refund errors now come from the Task 19 hierarchy
+# (:mod:`payment_core.exceptions`) rather than being defined here. They are
+# re-exported under their historical names so every existing ``except`` clause keeps
+# working, while the objects gain the structured code/context/classification the
+# hierarchy provides. One class per concept, not two.
+RefundCeilingExceeded = RefundCeilingExceededError
 
 
 #: A refund may only be requested once funds have actually moved. A payment that
@@ -214,6 +172,8 @@ class RefundService:
         self.idempotency = idempotency
         self._captured_of = captured_amount_of or (lambda payment: payment.amount)
         self.actor = actor
+        self._audit = AuditService()
+        self._metrics = _metrics
 
     # ==================================================================
     # Validation (the ceiling rule, in application code)
@@ -241,7 +201,7 @@ class RefundService:
 
         already = refunded_total(existing, captured.currency)
         if already + amount > captured:
-            raise RefundCeilingExceeded(
+            raise RefundCeilingExceededError(
                 payment_id=payment.payment_id,
                 requested=amount,
                 already_refunded=already,
@@ -279,7 +239,7 @@ class RefundService:
         :raises RefundNotAllowedError: the payment never captured funds.
         """
         if not idempotency_key:
-            raise MissingIdempotencyKeyError()
+            raise MissingIdempotencyKeyError(IdempotentOperation.REFUND.value)
 
         replayed = self._find_replay(payment_id, idempotency_key)
         if replayed is not None:
@@ -290,10 +250,6 @@ class RefundService:
         with self._uow_factory() as uow:
             payment = uow.payments.get_for_update(uow.txn, payment_id)
             if payment is None:
-                from payment_core.services.repository_workflows import (
-                    PaymentNotFoundError,
-                )
-
                 uow.rollback()
                 raise PaymentNotFoundError(payment_id)
 
@@ -308,7 +264,11 @@ class RefundService:
                     )
 
             # THE ceiling check, under the row lock.
-            self.validate_refundable(payment, amount, existing)
+            try:
+                self.validate_refundable(payment, amount, existing)
+            except RefundError:
+                self._metrics.add(MetricName.REFUND_REJECTED)
+                raise
 
             # Move to REFUND_PENDING before calling the provider, so a crash
             # mid-call leaves a state reconciliation can find (Task 13 scans
@@ -408,23 +368,27 @@ class RefundService:
             commit=False,
         )
 
-        audit = AuditEvent(
-            audit_id=uuid4(),
-            action=AuditAction.REFUNDED,
-            entity_type="Refund",
-            entity_id=saved_refund.refund_id,
+        # Task 19: built through the one audit service (redaction + correlation id).
+        from dataclasses import replace as _replace
+
+        audit = _replace(
+            self._audit.refund(
+                refund_id=saved_refund.refund_id,
+                payment_id=payment.payment_id,
+                amount=amount,
+                refunded_total=total_after,
+                captured=captured,
+                payment_state=target,
+            ),
             actor_id=self.actor,
             previous_state=RefundStatus.PENDING.value,
             current_state=saved_refund.status.value,
-            details={
-                "payment_id": str(payment.payment_id),
-                "amount": str(amount),
-                "refunded_total": str(total_after),
-                "captured": str(captured),
-                "payment_state": target.value,
-            },
         )
         uow.audit_events.append(uow.txn, payment.merchant_id, audit)
+        self._metrics.add(
+            MetricName.REFUND_CREATED,
+            attributes={"kind": "full" if fully_refunded else "partial"},
+        )
 
         return RefundOutcome(
             refund=saved_refund,

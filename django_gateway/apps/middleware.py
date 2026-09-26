@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import time
 from typing import Callable
+from uuid import uuid4
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
 
@@ -30,6 +31,14 @@ from payment_core.security.auth import AuthenticationError, SignedRequest
 from payment_core.security.rate_limit import RateLimitExceeded, RequestIdentity
 from payment_core.security.rbac import Actor, Role
 from payment_core.security.tenancy import TenantContext
+from payment_core.services.audit import AuditContext, audit_context
+from payment_core.services.observability import (
+    LogContext,
+    MetricName,
+    log_context,
+    metrics,
+    observe_duration,
+)
 
 from django_gateway.apps.services import (
     build_hmac_authenticator,
@@ -67,15 +76,22 @@ class CorrelationIdMiddleware:
         cleaned = "".join(ch for ch in supplied if ch.isalnum() or ch in "-_")[
             :_MAX_CORRELATION_LENGTH
         ]
-        from payment_core.domain.clock import utcnow  # local: keeps import graph flat
-        from uuid import uuid4
-
         cid = cleaned or uuid4().hex
         request.correlation_id = cid  # type: ignore[attr-defined]
         started = time.monotonic()
         try:
-            response = self.get_response(request)
+            # §67, identically to the FastAPI gateway: set once here and every line
+            # emitted downstream carries it, including from payment_core.
+            with log_context(
+                LogContext(request_id=cid, correlation_id=cid)
+            ), observe_duration(
+                MetricName.HTTP_REQUEST_MS, attributes={"path": request.path}
+            ):
+                response = self.get_response(request)
+                response[CORRELATION_HEADER] = cid
+                return response
         finally:
+            # In a finally, so a request that raised is still logged.
             logger.info(
                 "http_request",
                 extra={
@@ -83,11 +99,9 @@ class CorrelationIdMiddleware:
                     "method": request.method,
                     "path": request.path,
                     "correlation_id": cid,
-                    "elapsed_ms": (time.monotonic() - started) * 1000,
+                    "duration_ms": (time.monotonic() - started) * 1000,
                 },
             )
-        response[CORRELATION_HEADER] = cid
-        return response
 
 
 class AuthenticationMiddleware:
@@ -109,10 +123,26 @@ class AuthenticationMiddleware:
         try:
             actor, context = self._authenticate(request)
         except AuthenticationError as error:
+            metrics.add(MetricName.AUTH_FAILED)
             return error_response(request, error)
         request.actor = actor  # type: ignore[attr-defined]
         request.tenant_context = context  # type: ignore[attr-defined]
-        return self.get_response(request)
+        cid = getattr(request, "correlation_id", None)
+        # From the *verified* credential, so every audit row downstream is
+        # attributed correctly without each service being handed the actor.
+        with audit_context(
+            AuditContext(
+                actor_id=actor.actor_id,
+                tenant_id=actor.tenant_id,
+                correlation_id=cid,
+                request_id=cid,
+                ip_address=request.META.get("REMOTE_ADDR"),
+                user_agent=request.headers.get("User-Agent"),
+            )
+        ), log_context(
+            tenant_id=str(actor.tenant_id) if actor.tenant_id else None
+        ):
+            return self.get_response(request)
 
     def _authenticate(self, request: HttpRequest) -> tuple[Actor, TenantContext]:
         authorization = request.headers.get("Authorization", "")
@@ -173,6 +203,7 @@ class RateLimitMiddleware:
                 category_for_path(request.method or "GET", request.path), identity
             )
         except RateLimitExceeded as error:
+            metrics.add(MetricName.RATE_LIMITED)
             response = error_response(request, error)
             response["Retry-After"] = str(error.retry_after_seconds)
             return response

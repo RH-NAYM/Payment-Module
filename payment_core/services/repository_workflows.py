@@ -27,8 +27,11 @@ from payment_core.domain.audit_event import AuditEvent
 from payment_core.domain.enums import AuditAction, PaymentStatus
 from payment_core.domain.payment import Payment
 from payment_core.domain.state_machine import PaymentStateMachine
+from payment_core.exceptions import PaymentNotFoundError
 from payment_core.ports.repositories import UnitOfWork
+from payment_core.services.audit import AuditService
 from payment_core.services.idempotency import IdempotencyResult, IdempotencyService
+from payment_core.services.observability import MetricName, metrics
 from payment_core.services.idempotent_operations import IdempotentOperation
 
 __all__ = [
@@ -38,14 +41,6 @@ __all__ = [
     "create_payment_idempotently",
     "execute_state_transition",
 ]
-
-
-class PaymentNotFoundError(Exception):
-    """A required payment row does not exist."""
-
-    def __init__(self, payment_id: UUID) -> None:
-        self.payment_id = payment_id
-        super().__init__(f"Payment {payment_id} not found")
 
 
 @dataclass(frozen=True)
@@ -100,14 +95,14 @@ def create_payment_idempotently(
     payment = build_payment()
     saved = uow.payments.create(uow.txn, payment)
 
-    audit = AuditEvent(
-        audit_id=uuid4(),
+    # Task 19: through the one audit service, so the actor, correlation id and
+    # redaction come from the ambient context rather than this call site.
+    audit = AuditService().record(
         action=AuditAction.CREATED,
         entity_type="Payment",
         entity_id=saved.payment_id,
-        actor_id=None,
-        previous_state=None,
         current_state=saved.status.value if saved.status else None,
+        result="created",
         details={"idempotency_key": key},
     )
     uow.audit_events.append(uow.txn, tenant_id, audit)
@@ -116,6 +111,7 @@ def create_payment_idempotently(
     )
 
     uow.commit()
+    metrics.add(MetricName.PAYMENT_CREATED)
     return CreatePaymentOutcome(
         payment=saved,
         idempotency=IdempotencyResult(kind="new", result_ref=str(saved.payment_id)),
@@ -158,4 +154,10 @@ def execute_state_transition(
     uow.audit_events.append(uow.txn, saved.merchant_id, audit)
     if commit:
         uow.commit()
+    # Task 19: every money-moving transition is counted, labelled by the edge it
+    # traversed, so a spike in one particular transition is visible.
+    metrics.add(
+        MetricName.PAYMENT_STATE_TRANSITION,
+        attributes={"from": payment.status.value, "to": target.value},
+    )
     return TransitionOutcome(payment=saved, audit=audit)

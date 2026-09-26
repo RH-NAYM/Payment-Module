@@ -18,6 +18,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from payment_core.security.rate_limit import RateLimitExceeded
+from payment_core.services.observability import (
+    HealthReport,
+    HealthStatus,
+    MetricName,
+    configure_logging,
+    metrics,
+)
 
 from fastapi_gateway.app.api.v1 import router as v1_router
 from fastapi_gateway.app.core.errors import map_exception
@@ -45,9 +52,19 @@ logger = logging.getLogger(__name__)
 
 
 def _configure_logging(settings: Settings) -> None:
-    logging.basicConfig(
-        level=getattr(logging, settings.LOG_LEVEL),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    """Install the shared JSON formatter (Task 19, §30).
+
+    Shared with the Django gateway so both services emit the same field set and one
+    query works across them — and, more importantly, so both get the same redaction
+    guarantee from one implementation.
+    """
+    configure_logging(
+        service=settings.SERVICE_NAME,
+        environment=settings.ENVIRONMENT,
+        level=settings.LOG_LEVEL,
+        # A traceback belongs in a server-side log; the HTTP error mapping is what
+        # keeps it away from clients.
+        include_traceback=True,
     )
 
 
@@ -126,12 +143,59 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/health", response_model=HealthOut, tags=["ops"])
     async def health() -> HealthOut:
-        """Liveness. Deliberately reveals nothing but the service identity."""
+        """Liveness: is this process alive? Reveals nothing but its identity.
+
+        Deliberately does **not** check dependencies. Liveness failing tells an
+        orchestrator to *restart* the process, and restarting it will not fix a
+        database that is down — that is what readiness is for.
+        """
         return HealthOut(
             status="ok",
             service=settings.SERVICE_NAME,
             environment=settings.ENVIRONMENT,
         )
+
+    @app.get("/health/ready", tags=["ops"])
+    async def readiness():
+        """Readiness: can this process serve traffic right now?
+
+        Checks its dependencies, so an instance that cannot reach PostgreSQL is taken
+        out of rotation rather than being sent requests it cannot serve.
+        """
+        checks: dict[str, str] = {
+            "http_client": HealthStatus.OK
+            if getattr(app.state, "http_client", None) is not None
+            and app.state.http_client.is_started
+            else HealthStatus.DEGRADED,
+            "provider": HealthStatus.OK
+            if getattr(app.state, "provider", None) is not None
+            else HealthStatus.FAILING,
+            "database": _database_health(),
+        }
+        report = HealthReport.from_checks(checks)
+        return JSONResponse(
+            status_code=200 if report.is_ready else 503,
+            content={"status": report.status, "checks": dict(report.checks)},
+        )
+
+    @app.get("/metrics", tags=["ops"])
+    async def metrics_endpoint():
+        """The §29 instrumentation, as collected in-process.
+
+        TODO(REQUIRES INFRASTRUCTURE DECISION): no metrics backend has been chosen,
+        so this serves the raw snapshot rather than a Prometheus exposition or an OTLP
+        push. The instrumentation points are in the code; only the export is pending.
+        """
+        snapshot = metrics.snapshot()
+        snapshot["rates"] = {
+            "provider_error_rate": metrics.rate(
+                MetricName.PROVIDER_ERRORS, MetricName.PROVIDER_CALLS
+            ),
+            "webhook_rejection_rate": metrics.rate(
+                MetricName.WEBHOOK_REJECTED, MetricName.WEBHOOK_RECEIVED
+            ),
+        }
+        return JSONResponse(content=snapshot)
 
     # ---- error handling (§38) -----------------------------------------
     @app.exception_handler(RequestValidationError)
@@ -213,6 +277,24 @@ def _json_error(
     if cid:
         response_headers[CORRELATION_HEADER] = cid
     return JSONResponse(status_code=status, content=body, headers=response_headers or None)
+
+
+def _database_health() -> str:
+    """Whether the authoritative datastore is reachable.
+
+    PostgreSQL is the source of truth, so its absence means not-ready, never
+    merely degraded.
+    """
+    try:
+        from sqlalchemy import text
+
+        from fastapi_gateway.app.infrastructure.db.session import session_factory
+
+        with session_factory() as session:
+            session.execute(text("SELECT 1"))
+        return HealthStatus.OK
+    except Exception:  # noqa: BLE001 - a probe reports, it does not raise
+        return HealthStatus.FAILING
 
 
 def _backend(request: Request):

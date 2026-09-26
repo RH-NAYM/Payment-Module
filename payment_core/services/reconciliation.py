@@ -60,6 +60,8 @@ from payment_core.exceptions import InvalidStateTransitionError
 from payment_core.money import Money
 from payment_core.ports.payment_provider import Capability
 from payment_core.ports.repositories import UnitOfWork
+from payment_core.services.audit import AuditService
+from payment_core.services.observability import MetricName, metrics as _metrics
 from payment_core.services.repository_workflows import execute_state_transition
 from payment_core.services.retry_engine import ErrorClass, classify_error
 
@@ -245,6 +247,8 @@ class ReconciliationEngine:
         self.config = config or ReconciliationConfig()
         self._now = now_fn
         self._machine = PaymentStateMachine()
+        self._audit = AuditService()
+        self._metrics = _metrics
 
     # ==================================================================
     # Step 1 — scan for stuck payments
@@ -595,17 +599,34 @@ class ReconciliationEngine:
         *,
         details: dict[str, str],
     ) -> AuditEvent:
-        return AuditEvent(
-            audit_id=uuid4(),
-            action=AuditAction.RECONCILED,
-            entity_type="Payment",
-            entity_id=payment.payment_id,
+        """Build the reconciliation audit record through the Task 19 service.
+
+        Going through the service means the detail values are redacted and the
+        correlation id is attached here as everywhere else, rather than this being
+        the one writer that forgot.
+        """
+        from dataclasses import replace as _replace
+
+        event = self._audit.reconciliation(
+            payment_id=payment.payment_id,
+            verdict=details.get("verdict", status.value),
+            local_state=payment.status,
+            provider_state=details.get("to") or details.get("provider_state"),
+            repaired=status is ReconciliationStatus.AUTO_RESOLVED,
+            reason=details.get("reason"),
+        )
+        merged = {
+            "reconciliation_status": status.value,
+            **{k: str(v) for k, v in details.items()},
+            **dict(event.details),
+        }
+        return _replace(
+            event,
             actor_id=self.config.actor,
             previous_state=payment.previous_status.value
             if payment.previous_status
             else None,
-            current_state=payment.status.value,
-            details={"reconciliation_status": status.value, **details},
+            details=merged,
         )
 
     # ==================================================================
@@ -619,6 +640,7 @@ class ReconciliationEngine:
         reconciliation for everyone else.
         """
         candidates = self.scan(tenant_id=tenant_id)
+        self._metrics.add(MetricName.RECONCILIATION_SCANNED, value=len(candidates))
         outcomes: list[ReconciliationOutcome] = []
         for payment in candidates:
             try:
@@ -632,9 +654,17 @@ class ReconciliationEngine:
                         reason=f"reconciliation raised and was skipped: {error!r}",
                     )
                 )
-        return ReconciliationBatchReport(
+        report = ReconciliationBatchReport(
             scanned=len(candidates), outcomes=tuple(outcomes)
         )
+        self._metrics.add(MetricName.RECONCILIATION_REPAIRED, value=len(report.repaired))
+        self._metrics.add(
+            MetricName.RECONCILIATION_NEEDS_REVIEW, value=len(report.needs_review)
+        )
+        for outcome in report.outcomes:
+            if outcome.kind is MismatchKind.AMOUNT_MISMATCH:
+                self._metrics.add(MetricName.RECONCILIATION_MISMATCH)
+        return report
 
 
 def run_reconciliation_batch(

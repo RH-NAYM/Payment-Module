@@ -58,6 +58,8 @@ from payment_core.ports.payment_provider import Capability, require_supported
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.services.idempotency import IdempotencyService
 from payment_core.services.idempotent_operations import IdempotentOperation
+from payment_core.services.audit import AuditService
+from payment_core.services.observability import MetricName, metrics as _metrics
 from payment_core.services.replay_protection import (
     ReplayProtection,
     ReplayProtectionError,
@@ -330,6 +332,8 @@ class WebhookPipeline:
         self.refund_handler = refund_handler
         self.sensitive_keys = sensitive_keys
         self.actor = actor
+        self._audit = AuditService()
+        self._metrics = _metrics
 
     # ==================================================================
     # Stage 1 — RECEIVE / validate request
@@ -543,15 +547,14 @@ class WebhookPipeline:
         records what the *webhook* did (verified, ignored as duplicate, rejected),
         so the trail explains why the transition happened.
         """
-        audit = AuditEvent(
-            audit_id=uuid4(),
-            action=action,
-            entity_type="WebhookEvent",
-            entity_id=event.event_id,
-            actor_id=self.actor,
-            previous_state=None,
-            current_state=event.status.value,
-            details=dict(details),
+        # Task 19: built through the one audit service, so every detail value is
+        # redacted and the correlation id is attached without this call site
+        # remembering to do either.
+        audit = self._audit.webhook(
+            event_id=event.event_id,
+            outcome=dict(details).get("outcome", event.status.value),
+            provider_event_id=event.provider_event_id,
+            reason=dict(details).get("reason"),
         )
         return uow.audit_events.append(uow.txn, tenant_id, audit)
 
@@ -569,6 +572,9 @@ class WebhookPipeline:
         chained onto the outcome's ``reason`` and never swallowed silently.
         """
         # -- pre-persistence validation (stages 1-3) ----------------------
+        self._metrics.add(
+            MetricName.WEBHOOK_RECEIVED, attributes={"provider": request.provider_name}
+        )
         try:
             parsed = self.validate_request(request)
             self.validate_signature(request)
@@ -602,6 +608,7 @@ class WebhookPipeline:
                     },
                 )
                 uow.commit()
+                self._metrics.add(MetricName.WEBHOOK_DUPLICATE)
                 return WebhookOutcome(
                     status=WebhookEventStatus.DUPLICATE_IGNORED,
                     event=existing,
@@ -860,6 +867,15 @@ class WebhookPipeline:
         else:
             status = WebhookEventStatus.FAILED
 
+        self._metrics.add(
+            MetricName.WEBHOOK_FAILED,
+            attributes={
+                "provider": request.provider_name,
+                "error_class": decision.error_class.value,
+            },
+        )
+        if status is WebhookEventStatus.DEAD_LETTERED:
+            self._metrics.add(MetricName.DEAD_LETTERED, attributes={"kind": "webhook"})
         self._persist_status(request, event, status, reason=repr(error))
         return WebhookOutcome(
             status=status,
@@ -904,6 +920,10 @@ class WebhookPipeline:
         else:
             with self._uow_factory() as unit:
                 event = write(unit)
+        self._metrics.add(
+            MetricName.WEBHOOK_REJECTED,
+            attributes={"provider": request.provider_name},
+        )
         return WebhookOutcome(
             status=rejection.status,
             event=event,

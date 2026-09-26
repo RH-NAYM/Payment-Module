@@ -1,7 +1,11 @@
-"""Banking provider adapter package (placeholder — real logic is Task 18)."""
-
+"""BankingProvider adapter package (Task 18)."""
 from __future__ import annotations
 
-from payment_core.providers.banking.adapter import Banking
+from payment_core.providers.banking.adapter import (
+    BankingProvider,
+    BankingProviderConfig,
+    BankTransferRequest,
+    Banking,
+)
 
-__all__ = ["Banking"]
+__all__ = ["BankingProvider", "BankingProviderConfig", "BankTransferRequest", "Banking"]

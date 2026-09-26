@@ -1,7 +1,11 @@
-"""Upay provider adapter package (placeholder — real logic is Task 18)."""
-
+"""UpayProvider adapter package (Task 18)."""
 from __future__ import annotations
 
-from payment_core.providers.upay.adapter import Upay
+from payment_core.providers.upay.adapter import (
+    UpayProvider,
+    UpayProviderConfig,
+    UpayProviderCreateRequest,
+    Upay,
+)
 
-__all__ = ["Upay"]
+__all__ = ["UpayProvider", "UpayProviderConfig", "UpayProviderCreateRequest", "Upay"]

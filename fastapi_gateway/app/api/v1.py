@@ -56,16 +56,20 @@ from fastapi_gateway.app.dependencies import (
     get_webhook_pipeline,
     require,
 )
-from fastapi_gateway.app.core.errors import ProviderNotEnabledError
+from payment_core.contracts.api_v1 import (
+    payment_to_dict,
+    reconciliation_report_to_dict,
+    refund_to_dict,
+    webhook_ack_to_dict,
+)
+from payment_core.contracts.checkout import ProviderNotEnabledError
 from fastapi_gateway.app.repositories.orders import SqlAlchemyOrderRepository
 from fastapi_gateway.app.schemas.payments import (
     CreatePaymentRequest,
     CreateRefundRequest,
     ErrorOut,
-    MoneyOut,
     PaymentOut,
     ReconciliationReportOut,
-    ReconciliationOutcomeOut,
     ReconciliationRequest,
     RefundOut,
     WebhookAck,
@@ -87,33 +91,6 @@ ERROR_RESPONSES: dict[int | str, dict] = {
 }
 
 ScopedUow = Annotated[Callable[[], UnitOfWork], Depends(get_scoped_uow_factory)]
-
-
-# ---------------------------------------------------------------------------
-# Serialization helpers (presentation only)
-# ---------------------------------------------------------------------------
-def _payment_out(
-    payment: Payment,
-    *,
-    provider: str | None = None,
-    checkout_url: str | None = None,
-    refunded: Money | None = None,
-) -> PaymentOut:
-    return PaymentOut(
-        payment_id=payment.payment_id,
-        status=payment.status.value,
-        amount=MoneyOut.of(payment.amount),
-        order_id=payment.order_id,
-        customer_id=payment.customer_id,
-        provider=provider,
-        provider_payment_id=payment.provider_payment_id,
-        reference=payment.reference,
-        description=payment.description,
-        refunded_amount=MoneyOut.of(refunded) if refunded is not None else None,
-        checkout_url=checkout_url,
-        created_at=payment.created_at,
-        updated_at=payment.updated_at,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -199,9 +176,9 @@ async def create_payment(
                 body.idempotency_key,
                 IdempotentOperation.CREATE_PAYMENT.value,
             )
-        return _payment_out(existing, provider=body.provider)
+        return PaymentOut(**payment_to_dict(existing, provider=body.provider))
 
-    return _payment_out(outcome.payment, provider=body.provider)
+    return PaymentOut(**payment_to_dict(outcome.payment, provider=body.provider))
 
 
 def _find_by_idempotency_key(
@@ -239,7 +216,7 @@ async def get_payment(
             raise PaymentNotFoundError(payment_id)
         refunds = list(uow.refunds.list_for_payment(uow.txn, payment_id))
     refunded = refunded_total(refunds, payment.amount.currency)
-    return _payment_out(payment, refunded=refunded)
+    return PaymentOut(**payment_to_dict(payment, refunded=refunded))
 
 
 # ---------------------------------------------------------------------------
@@ -286,14 +263,7 @@ async def create_refund(
         initiated_by=getattr(actor, "actor_id", None),
     )
     return RefundOut(
-        refund_id=outcome.refund.refund_id,
-        payment_id=outcome.refund.payment_id,
-        status=outcome.refund.status.value,
-        amount=MoneyOut.of(outcome.refund.amount),
-        reason=outcome.refund.reason,
-        provider_refund_id=outcome.refund.provider_refund_id,
-        payment_status=outcome.payment.status.value,
-        created_at=outcome.refund.created_at,
+        **refund_to_dict(outcome.refund, payment_status=outcome.payment.status.value)
     )
 
 
@@ -345,11 +315,7 @@ async def receive_webhook(
             },
         )
     )
-    return WebhookAck(
-        received=True,
-        status=outcome.status.value,
-        event_id=outcome.event.event_id if outcome.event else None,
-    )
+    return WebhookAck(**webhook_ack_to_dict(outcome))
 
 
 async def _webhook_payload(request: Request):
@@ -427,24 +393,4 @@ async def trigger_reconciliation(
         uow_factory=scoped_uow, provider=provider, config=effective
     )
     report = engine.run_batch(tenant_id=tenant.tenant_id)
-    return ReconciliationReportOut(
-        scanned=report.scanned,
-        repaired=len(report.repaired),
-        matched=len(report.matched),
-        needs_review=len(report.needs_review),
-        deferred=len(report.deferred),
-        outcomes=[
-            ReconciliationOutcomeOut(
-                payment_id=outcome.payment_id,
-                verdict=outcome.kind.value,
-                local_status=outcome.local_status.value,
-                provider_status=outcome.provider_status.value
-                if outcome.provider_status
-                else None,
-                repaired=outcome.repaired,
-                needs_review=outcome.flagged_for_review,
-                reason=outcome.reason,
-            )
-            for outcome in report.outcomes
-        ],
-    )
+    return ReconciliationReportOut(**reconciliation_report_to_dict(report))

@@ -51,6 +51,12 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # Task 17 — the gateway's own chain, in this order deliberately:
+    # a rejected request still gets a correlation id, and rate limits can be
+    # keyed on the tenant the authentication step established.
+    "django_gateway.apps.middleware.CorrelationIdMiddleware",
+    "django_gateway.apps.middleware.AuthenticationMiddleware",
+    "django_gateway.apps.middleware.RateLimitMiddleware",
 ]
 
 ROOT_URLCONF = "django_gateway.config.urls"

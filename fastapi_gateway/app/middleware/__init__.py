@@ -34,6 +34,12 @@ from payment_core.security.rate_limit import (
 from payment_core.security.rbac import Actor, Role
 from payment_core.security.tenancy import TenantContext
 
+from payment_core.contracts.api_v1 import (
+    PUBLIC_PATH_PREFIXES,
+    category_for_path,
+    is_public_path,
+)
+
 from fastapi_gateway.app.core.errors import map_exception
 from fastapi_gateway.app.infrastructure.http.client import (
     new_correlation_id,
@@ -45,49 +51,11 @@ __all__ = [
     "AuthenticationMiddleware",
     "RateLimitMiddleware",
     "CORRELATION_HEADER",
-    "category_for_path",
 ]
 
 logger = logging.getLogger(__name__)
 
 CORRELATION_HEADER = "X-Correlation-ID"
-
-#: Paths that are reachable without authentication, and why.
-#: - health/docs: operational, carry no tenant data.
-#: - webhooks: the caller is a *provider*, which has no JWT or API key. Its
-#:   authenticity is established by the signature the Task 12 pipeline verifies,
-#:   which is a stronger check than a bearer token would be here.
-PUBLIC_PATH_PREFIXES: tuple[str, ...] = (
-    "/health",
-    "/docs",
-    "/redoc",
-    "/openapi.json",
-)
-WEBHOOK_PATH_MARKER = "/webhooks/"
-
-
-def _is_public(path: str) -> bool:
-    return path.startswith(PUBLIC_PATH_PREFIXES) or WEBHOOK_PATH_MARKER in path
-
-
-def category_for_path(method: str, path: str) -> EndpointCategory:
-    """Which §24 rate-limit category a request falls into.
-
-    Derived from the route shape rather than configured per endpoint, so a newly
-    added route is limited by default instead of being unlimited until someone
-    remembers to classify it.
-    """
-    if WEBHOOK_PATH_MARKER in path:
-        return EndpointCategory.WEBHOOK
-    if "/reconciliation" in path or "/admin" in path:
-        return EndpointCategory.ADMIN
-    if "/refunds" in path and method == "POST":
-        return EndpointCategory.REFUND
-    if "/payments" in path and method == "POST":
-        return EndpointCategory.PAYMENT_CREATE
-    if "/auth" in path or "/token" in path:
-        return EndpointCategory.AUTHENTICATION
-    return EndpointCategory.PUBLIC_READ
 
 
 class CorrelationIdMiddleware(BaseHTTPMiddleware):
@@ -155,7 +123,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if _is_public(request.url.path):
+        if is_public_path(request.url.path):
             return await call_next(request)
 
         try:

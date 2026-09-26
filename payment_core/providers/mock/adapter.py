@@ -321,11 +321,33 @@ class MockProvider(BasePaymentProvider):
     # ------------------------------------------------------------------
     # WEBHOOK verification / parsing / emission
     # ------------------------------------------------------------------
+    @staticmethod
+    def _signable(payload: object) -> Mapping[str, str]:
+        """The part of a delivery the signature covers.
+
+        A transport hands the whole delivery to the port, so the adapter — which
+        is the only thing that knows its own wire shape — narrows it to the body
+        the signature was computed over. Accepting the envelope
+        (:class:`MockWebhookPayload`) or the bare body makes
+        ``verify_webhook``/``parse_webhook`` consumable from one request object,
+        which is what the Task 12 pipeline passes.
+        """
+        inner = getattr(payload, "payload", None)
+        if isinstance(inner, Mapping):
+            return inner
+        if isinstance(payload, Mapping):
+            return payload
+        raise MockProviderError(
+            "webhook body is not a mapping; nothing to verify",
+            code="VALIDATION",
+            http_status=400,
+        )
+
     def verify_webhook(
         self, *, payload: object, signature: str, timestamp: str
     ) -> bool:
         self.require_supported(Capability.WEBHOOK_VERIFICATION)
-        expected = sign_payload(payload, self._webhook_secret, timestamp)
+        expected = sign_payload(self._signable(payload), self._webhook_secret, timestamp)
         return hmac.compare_digest((signature or ""), expected)
 
     def parse_webhook(self, payload: object) -> MockParsedWebhook:

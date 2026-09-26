@@ -129,6 +129,7 @@ def execute_state_transition(
     target: PaymentStatus,
     actor: str | None = None,
     reason: str | None = None,
+    commit: bool = True,
 ) -> TransitionOutcome:
     """Section 32: lock → validate → transition → audit → commit.
 
@@ -136,6 +137,13 @@ def execute_state_transition(
     that two concurrent attempts to move the same payment into the same state
     serialize: exactly one wins, the loser observes the new state and raises
     :exc:`InvalidStateTransitionError` (no lost update, no duplicate).
+
+    :param commit: pass ``False`` when the caller has further writes that must
+        land in the *same* transaction as this transition (the webhook pipeline
+        records the notification's outcome atomically with the state change, and
+        the refund service writes the refund row alongside it). The caller then
+        owns the ``uow.commit()``. The lock is held until that commit either
+        way, so deferring it does not weaken Section 32.
     """
     payment = uow.payments.get_for_update(uow.txn, payment_id)
     if payment is None:
@@ -148,5 +156,6 @@ def execute_state_transition(
 
     saved = uow.payments.save(uow.txn, new_payment)
     uow.audit_events.append(uow.txn, saved.merchant_id, audit)
-    uow.commit()
+    if commit:
+        uow.commit()
     return TransitionOutcome(payment=saved, audit=audit)

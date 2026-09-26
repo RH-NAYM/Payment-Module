@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from uuid import UUID
 
 from payment_core.domain.audit_event import AuditEvent
+from payment_core.domain.enums import WebhookEventStatus
 from payment_core.domain.idempotency_record import IdempotencyRecord
 from payment_core.domain.payment import Payment
 from payment_core.domain.refund import Refund

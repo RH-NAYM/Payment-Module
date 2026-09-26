@@ -121,19 +121,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # ---- middleware ---------------------------------------------------
     # Starlette runs middleware in reverse registration order, so the LAST
-    # registered is outermost. Registering limiter → auth → correlation gives the
-    # intended outer-to-inner order: correlation, auth, then rate limiting.
-    app.add_middleware(
-        RateLimitMiddleware,
-        limiter_factory=lambda request: get_rate_limiter(
-            settings, _backend(request)
-        ),
-    )
+    # registered is outermost. Registering auth → limiter → correlation gives the
+    # outer-to-inner order: correlation, then RATE LIMITING, then authentication.
+    #
+    # Rate limiting sits *outside* authentication deliberately. Putting it inside
+    # meant an unauthenticated flood was rejected by auth before the limiter ever
+    # ran — so the §24 authentication limit, whose entire purpose is to throttle
+    # credential guessing, applied to nobody. Outside, every request is counted.
+    #
+    # The cost is that the tenant is not yet known here, so the middleware keys on
+    # what a request carries before authentication: IP, API key id and endpoint.
+    # The tenant-keyed limits for money-moving endpoints are enforced separately,
+    # as a route dependency, where the authenticated actor exists.
     app.add_middleware(
         AuthenticationMiddleware,
         jwt_service_factory=lambda request: get_jwt_service(settings),
         hmac_factory=lambda request: get_hmac_authenticator(
             settings, request, _api_keys(request)
+        ),
+    )
+    app.add_middleware(
+        RateLimitMiddleware,
+        limiter_factory=lambda request: get_rate_limiter(
+            settings, _backend(request)
         ),
     )
     app.add_middleware(CorrelationIdMiddleware)

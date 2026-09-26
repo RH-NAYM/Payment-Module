@@ -1,0 +1,33 @@
+# FastAPI gateway runtime (Task 20, §49). Exact pins — see requirements/base.txt.
+-r base.txt
+
+fastapi==0.141.1
+starlette==1.7.0
+uvicorn==0.54.0
+pydantic==2.13.5
+pydantic-settings==2.15.0
+httpx==0.28.1
+
+# Persistence. PostgreSQL is the authoritative store.
+SQLAlchemy==2.1.1
+alembic==1.20.0
+# The binary wheel avoids needing a compiler in the image; a deployment that
+# prefers building from source swaps this for psycopg2==2.9.13.
+psycopg2-binary==2.9.13
+
+# Transitive, pinned so the resolved set is reproducible.
+annotated-types==0.8.0
+anyio==4.15.1
+certifi==2026.7.22
+h11==0.16.0
+httpcore==1.0.9
+idna==3.20
+Mako==1.4.3
+MarkupSafe==3.0.3
+sniffio==1.3.1
+typing-extensions==4.15.0
+
+# NOT pinned here, and deliberately absent: ARQ. The async worker is optional
+# (fastapi_gateway/app/workers imports it lazily), so a deployment that does not run
+# background jobs does not carry a Redis client. Add `arq==<version>` when enabling
+# the worker.

@@ -87,9 +87,13 @@ SECRETS = (
     "hunter2-the-password",
     "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSJ9.signature",
     "4111111111111111",
-    "123",  # a CVV
     "-----BEGIN RSA PRIVATE KEY-----MIIEowIBAAKCAQE",
 )
+
+#: A CVV is only three digits, so grepping output for it would match any timestamp
+#: or duration. It is asserted by *field* instead — which is the honest test anyway,
+#: since a CVV is caught by its key, not by its shape.
+CVV = "123"
 
 AMOUNT = Money(Decimal("100.00"), "BDT")
 
@@ -294,7 +298,7 @@ class RedactionTests(unittest.TestCase):
         """A shapeless secret is caught when it is labelled."""
         for text, secret in (
             ("login failed: password=hunter2-the-password", "hunter2-the-password"),
-            ("declined with cvv: 123", "123"),
+            ("declined with cvv: 4093", "4093"),
             ("used api_key=abcdefghijkl", "abcdefghijkl"),
         ):
             with self.subTest(text=text):
@@ -403,17 +407,20 @@ class AuditServiceTests(unittest.TestCase):
             details={
                 "api_key": "sk_live_51H8xQ2abcdefghijk",
                 "password": "hunter2-the-password",
-                "cvv": "123",
+                "cvv": CVV,
                 "authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.abc.def",
                 "amount": "100.00",
             },
             reason="failed with sk_live_51H8xQ2abcdefghijk",
         )
-        rendered = json.dumps(dict(event.details))
+        details = dict(event.details)
+        rendered = json.dumps(details)
         for secret in SECRETS:
             with self.subTest(secret=secret[:16]):
                 self.assertNotIn(secret, rendered)
-        self.assertEqual(dict(event.details)["amount"], "100.00")
+        # The CVV is asserted by field rather than by grep (see CVV above).
+        self.assertEqual(details["cvv"], "[REDACTED]")
+        self.assertEqual(details["amount"], "100.00")
 
     def test_the_context_propagates_the_correlation_id(self):
         with audit_context(AuditContext(correlation_id="corr-xyz")):
@@ -662,7 +669,7 @@ class AuditRetrofitTests(unittest.TestCase):
                 payload={
                     "event_id": "e-secret",
                     "api_key": "sk_live_51H8xQ2abcdefghijk",
-                    "cvv": "123",
+                    "cvv": CVV,
                     "card_number": "4111111111111111",
                     "authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSJ9.signature",
                 },
@@ -745,7 +752,7 @@ class StructuredLoggingTests(unittest.TestCase):
                 "event": "provider_error",
                 "api_key": "sk_live_51H8xQ2abcdefghijk",
                 "password": "hunter2-the-password",
-                "cvv": "123",
+                "cvv": CVV,
                 "authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSJ9.signature",
                 "card_number": "4111111111111111",
             },
@@ -754,6 +761,8 @@ class StructuredLoggingTests(unittest.TestCase):
         for secret in SECRETS:
             with self.subTest(secret=secret[:16]):
                 self.assertNotIn(secret, emitted)
+        # By field, not by grep: see CVV above.
+        self.assertEqual(self._emitted()["cvv"], "[REDACTED]")
 
     def test_a_secret_inside_the_message_text_is_scrubbed(self):
         self.logger.error("auth failed for Bearer eyJhbGciOiJIUzI1NiJ9.abc.def")

@@ -125,42 +125,16 @@ class EnvSecretsProvider:
         self._base: dict[str, str] = dict(os.environ if env is None else env)
         self._env_file = env_file
 
-    def _dotenv_via_pydantic(self, path: str) -> dict[str, str]:
-        """Load a ``.env`` file using Pydantic Settings.
-
-        ``extra="allow"`` lets arbitrary keys (beyond declared fields) be read.
-        Lazy import keeps ``payment_core.security`` framework-free at import
-        time; Pydantic is only touched when an env file is actually configured.
-        """
-        try:
-            from pydantic_settings import BaseSettings, SettingsConfigDict
-        except ImportError:  # pragma: no cover - optional dependency missing
-            return {}
-
-        class _Settings(BaseSettings):
-            model_config = SettingsConfigDict(
-                env_file=path,
-                env_file_encoding="utf-8",
-                extra="allow",
-            )
-
-        try:
-            dump = _Settings().model_dump()
-        except Exception:  # pragma: no cover - defensive
-            return {}
-        out: dict[str, str] = {}
-        for key, value in dump.items():
-            if value is not None and isinstance(value, (str, int, float, bool)):
-                out[str(key)] = str(value)
-        return out
-
     def _source(self) -> dict[str, str]:
         source = dict(self._base)
         if self._env_file:
             path = Path(self._env_file)
             if path.is_file():
-                source.update(self._dotenv_via_pydantic(self._env_file))
-                # Robust fallback for keys Pydantic Settings cannot model.
+                # The stdlib parser only. An earlier version also tried Pydantic
+                # Settings, which made payment_core reach for a third-party library
+                # (lazily, but still) just to read KEY=VALUE lines — and
+                # scripts/check_dependency_rules.py rightly failed the build for it.
+                # Parsing a .env file does not need a validation framework.
                 source.update(_parse_dotenv(path))
         return source
 

@@ -27,6 +27,7 @@ from payment_core.security.auth import (
 )
 from payment_core.security.rate_limit import (
     Dimension,
+    RequestIdentity,
     EndpointCategory,
     InMemoryRateLimiterBackend,
     RateLimitBackend,
@@ -68,6 +69,7 @@ __all__ = [
     "get_webhook_pipeline",
     "get_reconciliation_config",
     "require",
+    "enforce_tenant_rate_limit",
     "ActorDep",
     "TenantDep",
 ]
@@ -345,6 +347,38 @@ def get_reconciliation_config(settings: SettingsDep) -> ReconciliationConfig:
 # ---------------------------------------------------------------------------
 # RBAC as a dependency
 # ---------------------------------------------------------------------------
+def enforce_tenant_rate_limit(
+    category: EndpointCategory,
+) -> Callable[..., None]:
+    """The second rate-limit stage, keyed on the *authenticated* tenant (§24).
+
+    The middleware counts every request before authentication (so an
+    unauthenticated flood is throttled), but it cannot know the tenant yet. This
+    dependency runs after authentication on the money-moving endpoints, where the
+    tenant and API key are known, so a per-tenant ceiling is genuinely enforced
+    rather than approximated by IP — which would punish every merchant behind one
+    NAT for the traffic of one.
+    """
+
+    def dependency(
+        request: Request,
+        actor: ActorDep,
+        limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+    ) -> None:
+        limiter.enforce(
+            category,
+            RequestIdentity(
+                ip=request.client.host if request.client else None,
+                tenant_id=actor.tenant_id,
+                api_key_id=request.headers.get("X-Api-Key-Id"),
+                user_id=actor.actor_id,
+                endpoint=request.url.path,
+            ),
+        )
+
+    return dependency
+
+
 @dataclass(frozen=True)
 class require:
     """Declare a route's required permission: ``Depends(require(Permission.X))``.

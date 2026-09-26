@@ -1,0 +1,7 @@
+# Shared runtime dependencies (Task 20, §49).
+#
+# Every version is pinned exactly: a payment gateway must deploy the same bytes it
+# was tested against, and a range would let a patch release change behaviour between
+# CI and production. Upgrades are a reviewed change to this file, driven by
+# pip-audit output in CI.
+cryptography==50.0.1

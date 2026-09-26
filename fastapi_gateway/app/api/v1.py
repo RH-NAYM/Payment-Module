@@ -43,10 +43,13 @@ from payment_core.services.repository_workflows import (
 from payment_core.services.idempotent_operations import IdempotentOperation
 from payment_core.services.webhook_pipeline import WebhookPipeline, WebhookRequest
 
+from payment_core.security.rate_limit import EndpointCategory
+
 from fastapi_gateway.app.dependencies import (
     ActorDep,
     SettingsDep,
     TenantDep,
+    enforce_tenant_rate_limit,
     get_order_repository,
     get_provider,
     get_reconciliation_config,
@@ -102,6 +105,9 @@ ScopedUow = Annotated[Callable[[], UnitOfWork], Depends(get_scoped_uow_factory)]
     status_code=status.HTTP_201_CREATED,
     responses=ERROR_RESPONSES,
     summary="Start a payment for an existing order",
+    # The per-tenant ceiling (§24). The middleware already counted this request
+    # pre-authentication; this is the tenant-keyed stage.
+    dependencies=[Depends(enforce_tenant_rate_limit(EndpointCategory.PAYMENT_CREATE))],
 )
 async def create_payment(
     body: CreatePaymentRequest,
@@ -228,6 +234,7 @@ async def get_payment(
     status_code=status.HTTP_201_CREATED,
     responses=ERROR_RESPONSES,
     summary="Refund a captured payment, fully or partially",
+    dependencies=[Depends(enforce_tenant_rate_limit(EndpointCategory.REFUND))],
 )
 async def create_refund(
     body: CreateRefundRequest,

@@ -1,0 +1,15 @@
+# Development and CI tooling (Task 20, §50, §51, §52).
+-r fastapi.txt
+-r django.txt
+
+# Tests
+pytest==9.1.1
+pytest-django==4.14.0
+
+# Quality gates. Versions pinned so CI cannot start failing on a tool upgrade that
+# nobody chose — a lint rule change should be a deliberate commit, not a surprise.
+ruff==0.15.0
+mypy==1.20.0
+
+# Dependency vulnerability scanning (§49).
+pip-audit==2.9.0

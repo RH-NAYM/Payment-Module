@@ -1,0 +1,15 @@
+# Django gateway runtime (Task 20, §49). Exact pins — see requirements/base.txt.
+-r base.txt
+
+Django==6.1.1
+psycopg2-binary==2.9.13
+
+# Transitive, pinned so the resolved set is reproducible.
+asgiref==3.12.1
+sqlparse==0.6.0
+typing-extensions==4.15.0
+
+# NOT pinned here, and deliberately absent: Celery. The worker is optional
+# (django_gateway/workers imports it lazily), so a deployment that does not run
+# background jobs does not carry a broker client. Add `celery==<version>` and
+# `redis==<version>` when enabling the worker.

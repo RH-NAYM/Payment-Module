@@ -1,0 +1,9 @@
+# payment_core runtime dependencies (Task 20, §49).
+#
+# Deliberately EMPTY. payment_core is dependency-free: domain, state machine,
+# money, providers, security and services are stdlib-only, which is what makes the
+# core testable in isolation and keeps a third-party CVE out of the code that moves
+# money. scripts/check_dependency_rules.py enforces this in CI.
+#
+# The framework, ORM and crypto dependencies belong to the gateways
+# (requirements/fastapi.txt, requirements/django.txt).

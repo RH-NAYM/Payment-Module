@@ -18,6 +18,7 @@ contracts.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Awaitable, Callable
 
@@ -244,9 +245,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             tenant_id=getattr(actor, "tenant_id", None),
             api_key_id=request.headers.get("X-Api-Key-Id"),
             user_id=getattr(actor, "actor_id", None),
-            endpoint=request.scope.get("route").path
-            if request.scope.get("route") is not None
-            else request.url.path,
+            endpoint=_endpoint_key(request),
         )
         category = category_for_path(request.method, request.url.path)
         try:
@@ -259,6 +258,34 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             response.headers["Retry-After"] = str(error.retry_after_seconds)
             return response
         return await call_next(request)
+
+
+#: Path segments that are identifiers rather than route structure.
+_ID_SEGMENT = re.compile(
+    r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+)$",
+    re.IGNORECASE,
+)
+
+
+def _endpoint_key(request: Request) -> str:
+    """A rate-limit bucket key for the *route*, not the individual resource.
+
+    This matters more than it looks. Using ``request.url.path`` puts every distinct
+    payment id in its own bucket, so a per-endpoint limit would never trip — an
+    attacker enumerating ids would be unlimited by construction. The route template
+    is used when routing has already happened; when the limiter runs before routing
+    (which it does, so that unauthenticated floods are counted), identifier-looking
+    segments are collapsed to ``{id}`` to reconstruct the template.
+    """
+    route = request.scope.get("route")
+    template = getattr(route, "path", None)
+    if template:
+        return template
+    segments = [
+        "{id}" if _ID_SEGMENT.match(segment) else segment
+        for segment in request.url.path.split("/")
+    ]
+    return "/".join(segments)
 
 
 def _error_response(request: Request, error: Exception) -> JSONResponse:

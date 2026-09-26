@@ -233,6 +233,9 @@ class Refund(Base):
     currency: Mapped[str] = mapped_column(CHAR(3), ForeignKey("currencies.code"), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING")
     reason: Mapped[str | None] = mapped_column(Text)
+    # Task 14: the provider's own refund id, so a refund webhook or a refund
+    # reconciliation pass can find the local row it belongs to.
+    provider_refund_id: Mapped[str | None] = mapped_column(String(255), index=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW, nullable=False)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), onupdate=datetime.utcnow)
@@ -272,6 +275,9 @@ class WebhookEvent(Base):
     provider_webhook_id: Mapped[str | None] = mapped_column(String(255))
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
     payload: Mapped[object | None] = mapped_column(JSONB)
+    # Task 12: SHA-256 of the canonical raw body. The body itself is only kept
+    # in redacted form, so the hash is what proves what was received.
+    payload_hash: Mapped[str | None] = mapped_column(String(64))
     signature: Mapped[str | None] = mapped_column(Text)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="RECEIVED")
@@ -280,6 +286,15 @@ class WebhookEvent(Base):
 
     __table_args__ = (
         UniqueConstraint("provider_id", "provider_webhook_id", name="uq_webhook_events_provider_webhook_id"),
+        # Task 12 replay protection: the same provider event id can never be
+        # stored twice. This is the hard backstop behind the service-level check.
+        Index(
+            "uq_webhook_events_provider_event_id",
+            "provider_id",
+            "provider_event_id",
+            unique=True,
+            postgresql_where=text("provider_event_id IS NOT NULL"),
+        ),
         Index("ix_webhook_events_tenant_status", "tenant_id", "status"),
         Index("ix_webhook_events_tenant_created", "tenant_id", "created_at"),
     )
@@ -296,11 +311,26 @@ class ReconciliationRecord(Base):
     actual_amount: Mapped[object | None] = mapped_column(Numeric(19, 2))
     currency: Mapped[str] = mapped_column(CHAR(3), ForeignKey("currencies.code"), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING")
+    # Task 13: which provider transaction was compared, and — when the verdict
+    # was UNRESOLVABLE — what disagreed, so a human can act on the row.
+    provider_transaction_id: Mapped[str | None] = mapped_column(String(255), index=True)
+    discrepancy: Mapped[str | None] = mapped_column(Text)
     matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW, nullable=False)
 
     __table_args__ = (
         CheckConstraint("expected_amount >= 0", name="ck_reconciliation_expected_nonnegative"),
+        CheckConstraint(
+            "actual_amount IS NULL OR actual_amount >= 0",
+            name="ck_reconciliation_actual_nonnegative",
+        ),
+        Index(
+            "ix_reconciliation_unresolved",
+            "tenant_id",
+            "created_at",
+            postgresql_where=text("resolved_at IS NULL"),
+        ),
         Index("ix_reconciliation_tenant_status", "tenant_id", "status"),
         Index("ix_reconciliation_tenant_created", "tenant_id", "created_at"),
     )

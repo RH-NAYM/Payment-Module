@@ -30,6 +30,9 @@ class WebhookEvent(models.Model):
     provider_webhook_id = models.CharField(max_length=255, blank=True, null=True)
     event_type = models.CharField(max_length=64)
     payload = models.JSONField(blank=True, null=True)
+    # Task 12: SHA-256 of the canonical raw body. Only a redacted copy of the
+    # body is retained, so the hash is what proves what was received.
+    payload_hash = models.CharField(max_length=64, blank=True, null=True)
     signature = models.TextField(blank=True, null=True)
     received_at = models.DateTimeField(db_default=NOW)
     status = models.CharField(max_length=32, default="RECEIVED")
@@ -43,6 +46,13 @@ class WebhookEvent(models.Model):
             UniqueConstraint(
                 fields=["provider", "provider_webhook_id"],
                 name="uq_webhook_provider_webhook_id",
+            ),
+            # Task 12 replay protection: the same provider event id can never be
+            # stored twice — the hard DB backstop behind the service-level check.
+            UniqueConstraint(
+                fields=["provider", "provider_event_id"],
+                condition=models.Q(provider_event_id__isnull=False),
+                name="uq_webhook_events_provider_event_id",
             ),
         ]
         indexes = [

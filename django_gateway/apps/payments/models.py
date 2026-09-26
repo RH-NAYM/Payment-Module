@@ -256,6 +256,9 @@ class Refund(models.Model):
     )
     status = models.CharField(max_length=32, default="PENDING")
     reason = models.TextField(blank=True, null=True)
+    # Task 14: the provider's own refund id, so a refund webhook or a refund
+    # reconciliation pass can find the local row it belongs to.
+    provider_refund_id = models.CharField(max_length=255, blank=True, null=True)
     idempotency_key = models.CharField(max_length=128, blank=True, null=True)
     created_at = models.DateTimeField(db_default=NOW)
     updated_at = models.DateTimeField(auto_now=True, null=True)
@@ -276,6 +279,7 @@ class Refund(models.Model):
         ]
         indexes = [
             Index(fields=["tenant", "status"], name="ix_refunds_tenant_status"),
+            Index(fields=["provider_refund_id"], name="ix_refunds_provider_refund_id"),
         ]
 
     def __str__(self) -> str:

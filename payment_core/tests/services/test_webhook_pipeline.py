@@ -18,7 +18,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from payment_core.domain.clock import utcnow
-from payment_core.domain.enums import PaymentStatus, WebhookEventStatus
+from payment_core.domain.enums import AuditAction, PaymentStatus, WebhookEventStatus
 from payment_core.money import Money
 from payment_core.providers.mock import (
     MockCreatePaymentRequest,
@@ -345,17 +345,18 @@ class ReplayAndDuplicateTests(unittest.TestCase):
     def test_duplicate_does_not_add_a_second_state_transition_audit_row(self):
         harness = _Harness(local_status=PaymentStatus.PENDING)
         harness.pipeline.process(harness.deliver())
-        transitions = [
-            a
-            for a in harness.store.audit_events
-            if a.entity_type == "Payment" and a.current_state == "COMPLETED"
-        ]
+        def completions():
+            return [
+                a
+                for a in harness.store.audit_events
+                if a.action is AuditAction.STATE_TRANSITION
+                and a.entity_type == "Payment"
+                and a.current_state == "COMPLETED"
+            ]
+
+        transitions = completions()
         harness.pipeline.process(harness.deliver())
-        still = [
-            a
-            for a in harness.store.audit_events
-            if a.entity_type == "Payment" and a.current_state == "COMPLETED"
-        ]
+        still = completions()
         self.assertEqual(len(transitions), 1)
         self.assertEqual(len(still), 1)
 

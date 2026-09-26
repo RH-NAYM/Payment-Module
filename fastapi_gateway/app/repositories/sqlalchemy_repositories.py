@@ -14,18 +14,20 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from payment_core.domain.audit_event import AuditEvent
 from payment_core.domain.enums import WebhookEventStatus
 from payment_core.domain.idempotency_record import IdempotencyRecord
 from payment_core.domain.payment import Payment
+from payment_core.domain.reconciliation_record import ReconciliationRecord
 from payment_core.domain.refund import Refund
 from payment_core.domain.transaction import Transaction
 from payment_core.domain.webhook_event import WebhookEvent
 from payment_core.exceptions import IdempotencyConflictError
 from payment_core.services.idempotent_operations import IdempotentOperation
+from payment_core.services.refund_service import RefundNotFoundError
 from payment_core.services.repository_workflows import PaymentNotFoundError
 
 from fastapi_gateway.app.infrastructure.db.models import (
@@ -35,6 +37,9 @@ from fastapi_gateway.app.infrastructure.db.models import (
     IdempotencyRecord as OrmIdempotencyRecord,
 )
 from fastapi_gateway.app.infrastructure.db.models import Payment as OrmPayment
+from fastapi_gateway.app.infrastructure.db.models import (
+    ReconciliationRecord as OrmReconciliationRecord,
+)
 from fastapi_gateway.app.infrastructure.db.models import Refund as OrmRefund
 from fastapi_gateway.app.infrastructure.db.models import Transaction as OrmTransaction
 from fastapi_gateway.app.infrastructure.db.models import WebhookEvent as OrmWebhookEvent
@@ -43,10 +48,12 @@ from fastapi_gateway.app.repositories.mappers import (
     idem_record_to_orm,
     orm_to_idem_record,
     orm_to_payment,
+    orm_to_reconciliation,
     orm_to_refund,
     orm_to_transaction,
     orm_to_webhook,
     payment_to_orm,
+    reconciliation_to_orm,
     refund_to_orm,
     transaction_to_orm,
     webhook_to_orm,
@@ -110,6 +117,37 @@ class SqlAlchemyPaymentRepository:
         txn.flush()
         return orm_to_payment(row)
 
+    def find_stale(
+        self,
+        txn,
+        statuses,
+        older_than,
+        *,
+        tenant_id: UUID | None = None,
+        limit: int = 100,
+    ) -> list[Payment]:
+        """Task 13 scan: non-terminal payments that have not moved recently.
+
+        ``COALESCE(updated_at, created_at)`` is the age basis, because a payment
+        that never transitioned has a NULL ``updated_at`` and is precisely the
+        kind of stuck row reconciliation exists to find. Oldest first, bounded by
+        ``limit``, and NOT locked — the repair path re-reads under
+        ``get_for_update``.
+        """
+        age = func.coalesce(OrmPayment.updated_at, OrmPayment.created_at)
+        stmt = (
+            select(OrmPayment)
+            .where(
+                OrmPayment.status.in_([s.value for s in statuses]),
+                age <= older_than,
+            )
+            .order_by(age.asc())
+            .limit(limit)
+        )
+        if tenant_id is not None:
+            stmt = stmt.where(OrmPayment.tenant_id == tenant_id)
+        return [orm_to_payment(row) for row in txn.scalars(stmt).all()]
+
 
 class SqlAlchemyTransactionRepository:
     def append(self, txn, tenant_id: UUID, transaction: Transaction) -> Transaction:
@@ -129,6 +167,38 @@ class SqlAlchemyRefundRepository:
         txn.add(row)
         txn.flush()
         return orm_to_refund(row)
+
+    def save(self, txn, refund: Refund) -> Refund:
+        """Persist a refund's lifecycle change (status / provider id).
+
+        The refund row's ``status`` is what the Task 14 service derived from the
+        provider's answer; the repository never invents it.
+        """
+        row = txn.get(OrmRefund, refund.refund_id)
+        if row is None:
+            raise RefundNotFoundError(refund.refund_id)
+        row.status = refund.status.value
+        row.provider_refund_id = refund.provider_refund_id
+        row.reason = refund.reason
+        row.updated_at = refund.updated_at
+        txn.flush()
+        return orm_to_refund(row)
+
+    def list_for_payment(self, txn, payment_id: UUID) -> list[Refund]:
+        """Every refund recorded against a payment (the ceiling's input set)."""
+        stmt = select(OrmRefund).where(OrmRefund.payment_id == payment_id)
+        return [orm_to_refund(row) for row in txn.scalars(stmt).all()]
+
+    def get_by_idempotency_key(
+        self, txn, tenant_id: UUID, idempotency_key: str
+    ) -> Refund | None:
+        stmt = select(OrmRefund).where(
+            OrmRefund.tenant_id == tenant_id,
+            OrmRefund.idempotency_key == idempotency_key,
+        )
+        row = txn.scalars(stmt).first()
+        return orm_to_refund(row) if row is not None else None
+
 
 class SqlAlchemyIdempotencyRepository:
     def get(
@@ -228,6 +298,32 @@ class SqlAlchemyWebhookEventRepository:
             update(OrmWebhookEvent).where(OrmWebhookEvent.id == event_id).values(**values)
         )
         txn.flush()
+
+
+class SqlAlchemyReconciliationRecordRepository:
+    """Append-only reconciliation verdicts (Task 13)."""
+
+    def append(
+        self, txn, tenant_id: UUID, record: ReconciliationRecord
+    ) -> ReconciliationRecord:
+        row = reconciliation_to_orm(tenant_id, record)
+        txn.add(row)
+        txn.flush()
+        return orm_to_reconciliation(row)
+
+    def get(self, txn, record_id: UUID) -> ReconciliationRecord | None:
+        row = txn.get(OrmReconciliationRecord, record_id)
+        return orm_to_reconciliation(row) if row is not None else None
+
+    def list_unresolved(self, txn, *, limit: int = 100) -> list[ReconciliationRecord]:
+        """The human-review work queue: verdicts nobody has settled yet."""
+        stmt = (
+            select(OrmReconciliationRecord)
+            .where(OrmReconciliationRecord.resolved_at.is_(None))
+            .order_by(OrmReconciliationRecord.created_at.asc())
+            .limit(limit)
+        )
+        return [orm_to_reconciliation(row) for row in txn.scalars(stmt).all()]
 
 
 class SqlAlchemyAuditEventRepository:

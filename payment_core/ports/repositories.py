@@ -25,13 +25,14 @@ frameworks (GLOBAL_RULES: no duplicated business logic).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Iterable, Protocol, runtime_checkable
 from uuid import UUID
 
 from payment_core.domain.audit_event import AuditEvent
-from payment_core.domain.enums import WebhookEventStatus
+from payment_core.domain.enums import PaymentStatus, WebhookEventStatus
 from payment_core.domain.idempotency_record import IdempotencyRecord
 from payment_core.domain.payment import Payment
+from payment_core.domain.reconciliation_record import ReconciliationRecord
 from payment_core.domain.refund import Refund
 from payment_core.domain.transaction import Transaction
 from payment_core.domain.webhook_event import WebhookEvent
@@ -45,6 +46,7 @@ __all__ = [
     "RefundRepository",
     "IdempotencyRepository",
     "WebhookEventRepository",
+    "ReconciliationRecordRepository",
     "AuditEventRepository",
     "UnitOfWork",
 ]
@@ -84,6 +86,26 @@ class PaymentRepository(Protocol):
 
     def save(self, txn, payment: Payment) -> Payment:
         """Persist a state-machine-produced payment (status/audit trail)."""
+        ...
+
+    def find_stale(
+        self,
+        txn,
+        statuses: "Iterable[PaymentStatus]",
+        older_than: datetime,
+        *,
+        tenant_id: UUID | None = None,
+        limit: int = 100,
+    ) -> list[Payment]:
+        """Payments stuck in ``statuses`` since before ``older_than``.
+
+        The reconciliation engine's scan step (Task 13): find non-terminal
+        payments that have not moved for longer than the configured threshold,
+        oldest first, capped at ``limit`` so a batch is bounded. Ordering by age
+        matters — the longest-stuck payment is the most likely to be a lost
+        webhook. This is a read; the repair path re-reads under
+        ``get_for_update``.
+        """
         ...
 
 
@@ -177,6 +199,26 @@ class WebhookEventRepository(Protocol):
 
 
 @runtime_checkable
+class ReconciliationRecordRepository(Protocol):
+    """Append-only persistence for reconciliation outcomes (Task 13).
+
+    Every reconciliation verdict — matched, auto-repaired, or flagged for manual
+    review — leaves a row here, so an amount mismatch that was deliberately NOT
+    auto-resolved is visible to a human rather than silently dropped.
+    """
+
+    def append(
+        self, txn, tenant_id: UUID, record: ReconciliationRecord
+    ) -> ReconciliationRecord: ...
+
+    def get(self, txn, record_id: UUID) -> ReconciliationRecord | None: ...
+
+    def list_unresolved(self, txn, *, limit: int = 100) -> list[ReconciliationRecord]:
+        """Records awaiting human resolution (``resolved_at IS NULL``)."""
+        ...
+
+
+@runtime_checkable
 class AuditEventRepository(Protocol):
     """Append-only audit trail (never updated, never deleted)."""
 
@@ -185,7 +227,7 @@ class AuditEventRepository(Protocol):
 
 @runtime_checkable
 class UnitOfWork(Protocol):
-    """One DB transaction exposing all six repositories.
+    """One DB transaction exposing every repository.
 
     Concrete implementations wrap a single framework transaction (SQLAlchemy
     ``Session`` / Django ``transaction.atomic``) and expose it as ``txn`` so
@@ -200,6 +242,7 @@ class UnitOfWork(Protocol):
     idempotency: IdempotencyRepository
     webhook_events: WebhookEventRepository
     audit_events: AuditEventRepository
+    reconciliations: ReconciliationRecordRepository
 
     def __enter__(self) -> "UnitOfWork": ...
     def __exit__(self, exc_type, exc_value, traceback) -> None: ...

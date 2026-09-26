@@ -1,7 +1,7 @@
 """SQLAlchemy Unit of Work (FastAPI side, Task 10).
 
-Wraps one SQLAlchemy :class:`Session` (one DB transaction) and exposes the six
-repository implementations plus ``txn`` / ``commit`` / ``rollback`` so the
+Wraps one SQLAlchemy :class:`Session` (one DB transaction) and exposes every
+repository implementation plus ``txn`` / ``commit`` / ``rollback`` so the
 shared ``payment_core`` workflows run identically on this framework.
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ from fastapi_gateway.app.repositories.sqlalchemy_repositories import (
     SqlAlchemyAuditEventRepository,
     SqlAlchemyIdempotencyRepository,
     SqlAlchemyPaymentRepository,
+    SqlAlchemyReconciliationRecordRepository,
     SqlAlchemyRefundRepository,
     SqlAlchemyTransactionRepository,
     SqlAlchemyWebhookEventRepository,
@@ -20,7 +21,7 @@ from fastapi_gateway.app.repositories.sqlalchemy_repositories import (
 
 
 class SqlAlchemyUnitOfWork:
-    """One DB transaction exposing all six repositories."""
+    """One DB transaction exposing every repository."""
 
     def __init__(self, session_factory=None) -> None:
         self._session_factory = session_factory or _session_module.session_factory
@@ -31,6 +32,7 @@ class SqlAlchemyUnitOfWork:
         self.idempotency = SqlAlchemyIdempotencyRepository()
         self.webhook_events = SqlAlchemyWebhookEventRepository()
         self.audit_events = SqlAlchemyAuditEventRepository()
+        self.reconciliations = SqlAlchemyReconciliationRecordRepository()
 
     @property
     def txn(self) -> Session:

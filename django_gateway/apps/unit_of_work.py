@@ -1,15 +1,22 @@
 """Django Unit of Work (Task 10).
 
-Wraps one ``transaction.atomic()`` block (one DB transaction) and exposes the
-six repository implementations plus ``txn`` / ``commit`` / ``rollback`` so the
+Wraps one ``transaction.atomic()`` block (one DB transaction) and exposes every
+repository implementation plus ``txn`` / ``commit`` / ``rollback`` so the
 shared ``payment_core`` workflows run identically here and on the FastAPI side.
 
 Commit semantics: Django commits the transaction when the ``atomic`` block
 exits cleanly, so ``commit()`` is a no-op here (it must be called by the shared
-workflows for protocol symmetry). ``rollback()`` triggers a rollback via an
-internal sentinel that the context manager suppresses. Because the shared
-workflows complete idempotency records in the SAME transaction as the result
-row, deferred-commit is safe (record + row commit together).
+workflows for protocol symmetry). Because the shared workflows complete
+idempotency records in the SAME transaction as the result row, deferred-commit
+is safe (record + row commit together).
+
+``rollback()`` marks the atomic block for rollback via
+``transaction.set_rollback(True)`` rather than raising. That distinction
+matters: the shared ``payment_core`` services roll back and then *return* a
+verdict (a rejected webhook, an unresolvable reconciliation), so a rollback that
+raised would skip the return and discard the verdict. Marking instead means the
+transaction is guaranteed to roll back at block exit while ordinary control flow
+continues — identical observable behaviour to the SQLAlchemy side.
 """
 from __future__ import annotations
 
@@ -22,15 +29,14 @@ from django_gateway.apps.payments.repositories import (
     DjangoRefundRepository,
     DjangoTransactionRepository,
 )
+from django_gateway.apps.reconciliation.repositories import (
+    DjangoReconciliationRecordRepository,
+)
 from django_gateway.apps.webhooks.repositories import DjangoWebhookEventRepository
 
 
-class _Rollback(Exception):
-    """Internal sentinel used to trigger an explicit rollback()."""
-
-
 class DjangoUnitOfWork:
-    """One DB transaction exposing all six repositories."""
+    """One DB transaction exposing every repository."""
 
     def __init__(self, using: str = "default") -> None:
         self._using = using
@@ -41,6 +47,7 @@ class DjangoUnitOfWork:
         self.idempotency = DjangoIdempotencyRepository()
         self.webhook_events = DjangoWebhookEventRepository()
         self.audit_events = DjangoAuditEventRepository()
+        self.reconciliations = DjangoReconciliationRecordRepository()
 
     @property
     def txn(self) -> str:
@@ -56,10 +63,11 @@ class DjangoUnitOfWork:
     def __exit__(self, exc_type, exc_value, traceback) -> bool:
         try:
             if exc_type is not None:
-                # atomic() rolls back here, then re-raises unless suppressed.
+                # atomic() rolls back here, then re-raises: never swallow.
                 self._atomic.__exit__(exc_type, exc_value, traceback)
-                return exc_type is _Rollback  # suppress our own rollback sentinel
-            self._atomic.__exit__(None, None, None)  # commit on clean exit
+                return False
+            # Commits on clean exit — or rolls back if rollback() marked it.
+            self._atomic.__exit__(None, None, None)
             return False
         finally:
             self._atomic = None
@@ -69,4 +77,9 @@ class DjangoUnitOfWork:
         return None
 
     def rollback(self) -> None:
-        raise _Rollback()
+        """Mark this transaction for rollback without unwinding the caller.
+
+        See the module docstring: the shared services roll back and then return
+        a verdict, so this must not raise.
+        """
+        transaction.set_rollback(True, using=self._using)

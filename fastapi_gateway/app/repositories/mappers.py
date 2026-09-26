@@ -20,6 +20,7 @@ from payment_core.domain.enums import (
     AuditAction,
     IdempotencyState,
     PaymentStatus,
+    ReconciliationStatus,
     RefundStatus,
     TransactionStatusCode,
     TransactionType,
@@ -27,6 +28,7 @@ from payment_core.domain.enums import (
 )
 from payment_core.domain.idempotency_record import IdempotencyRecord
 from payment_core.domain.payment import Payment
+from payment_core.domain.reconciliation_record import ReconciliationRecord
 from payment_core.domain.refund import Refund
 from payment_core.domain.transaction import Transaction
 from payment_core.domain.webhook_event import WebhookEvent
@@ -39,6 +41,9 @@ from fastapi_gateway.app.infrastructure.db.models import (
     IdempotencyRecord as OrmIdempotencyRecord,
 )
 from fastapi_gateway.app.infrastructure.db.models import Payment as OrmPayment
+from fastapi_gateway.app.infrastructure.db.models import (
+    ReconciliationRecord as OrmReconciliationRecord,
+)
 from fastapi_gateway.app.infrastructure.db.models import Refund as OrmRefund
 from fastapi_gateway.app.infrastructure.db.models import Transaction as OrmTransaction
 from fastapi_gateway.app.infrastructure.db.models import WebhookEvent as OrmWebhookEvent
@@ -132,6 +137,7 @@ def refund_to_orm(refund: Refund) -> OrmRefund:
         currency=refund.amount.currency,
         status=refund.status.value,
         reason=refund.reason,
+        provider_refund_id=refund.provider_refund_id,
         idempotency_key=refund.idempotency_key,
         created_at=refund.created_at,
         updated_at=refund.updated_at,
@@ -146,6 +152,7 @@ def orm_to_refund(row: OrmRefund) -> Refund:
         amount=Money(row.amount, row.currency),
         status=RefundStatus(row.status),
         reason=row.reason,
+        provider_refund_id=row.provider_refund_id,
         idempotency_key=row.idempotency_key,
         created_at=_dt(row.created_at),
         updated_at=_dt(row.updated_at),
@@ -227,6 +234,7 @@ def webhook_to_orm(
         # Task 12 retention: persist the redacted payload + signature (never the
         # raw, unredacted body). provider timestamp rides inside the payload.
         payload=dict(event.payload) if event.payload else None,
+        payload_hash=event.payload_hash,
         signature=event.signature,
     )
 
@@ -240,6 +248,55 @@ def orm_to_webhook(row: OrmWebhookEvent) -> WebhookEvent:
         received_at=_dt(row.received_at),
         processed_at=_dt(row.processed_at),
         payload=dict(row.payload) if row.payload else None,
+        payload_hash=row.payload_hash,
         signature=row.signature,
     )
 
+
+
+# --- ReconciliationRecord ---------------------------------------------------
+
+
+def reconciliation_to_orm(
+    tenant_id: UUID, record: ReconciliationRecord
+) -> OrmReconciliationRecord:
+    """Domain record → row.
+
+    Column naming is the Task 09 schema's, which predates the Task 13 domain
+    vocabulary: ``expected_amount`` is what *we* had (``internal_amount``) and
+    ``actual_amount`` is what the *provider* reported (``provider_amount``).
+    """
+    internal = record.internal_amount or record.provider_amount
+    return OrmReconciliationRecord(
+        id=record.record_id,
+        tenant_id=tenant_id,
+        payment_id=record.payment_id,
+        provider_id=record.provider_id,
+        expected_amount=internal.amount,
+        actual_amount=record.provider_amount.amount,
+        currency=internal.currency,
+        status=record.status.value,
+        provider_transaction_id=record.provider_transaction_id,
+        discrepancy=record.discrepancy,
+        matched_at=record.resolved_at,
+        resolved_at=record.resolved_at,
+        created_at=record.checked_at,
+    )
+
+
+def orm_to_reconciliation(row: OrmReconciliationRecord) -> ReconciliationRecord:
+    return ReconciliationRecord(
+        record_id=row.id,
+        provider_id=row.provider_id,
+        provider_amount=Money(
+            row.actual_amount if row.actual_amount is not None else row.expected_amount,
+            row.currency,
+        ),
+        internal_amount=Money(row.expected_amount, row.currency),
+        status=ReconciliationStatus(row.status),
+        payment_id=row.payment_id,
+        provider_transaction_id=row.provider_transaction_id,
+        discrepancy=row.discrepancy,
+        checked_at=_dt(row.created_at),
+        resolved_at=_dt(row.resolved_at),
+    )

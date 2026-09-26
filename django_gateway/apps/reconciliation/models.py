@@ -45,7 +45,12 @@ class ReconciliationRecord(models.Model):
         db_index=False,
     )
     status = models.CharField(max_length=32, default="PENDING")
+    # Task 13: which provider transaction was compared, and — when the verdict
+    # was UNRESOLVABLE — what disagreed, so a human can act on the row.
+    provider_transaction_id = models.CharField(max_length=255, blank=True, null=True)
+    discrepancy = models.TextField(blank=True, null=True)
     matched_at = models.DateTimeField(blank=True, null=True)
+    resolved_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=NOW)
 
     class Meta:
@@ -56,10 +61,25 @@ class ReconciliationRecord(models.Model):
                 condition=models.Q(expected_amount__gte=Decimal("0")),
                 name="ck_reconc_expected_nonneg",
             ),
+            CheckConstraint(
+                condition=models.Q(actual_amount__isnull=True)
+                | models.Q(actual_amount__gte=Decimal("0")),
+                name="ck_reconciliation_actual_nonnegative",
+            ),
         ]
         indexes = [
             Index(fields=["tenant", "status"], name="ix_reconc_tenant_status"),
             Index(fields=["tenant", "created_at"], name="ix_reconc_tenant_created"),
+            Index(
+                fields=["provider_transaction_id"],
+                name="ix_reconc_provider_txn_id",
+            ),
+            # The human-review work queue (Task 13).
+            Index(
+                fields=["tenant", "created_at"],
+                condition=models.Q(resolved_at__isnull=True),
+                name="ix_reconciliation_unresolved",
+            ),
         ]
 
     def __str__(self) -> str:

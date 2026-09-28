@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from payment_core.money import Money
+from payment_core.ports.repositories import Txn
 
 __all__ = [
     "PAYABLE_ORDER_STATUSES",
@@ -92,7 +93,7 @@ class OrderRepository:
     """The read both gateways implement against their own ORM."""
 
     def get_payable(
-        self, txn, *, tenant_id: UUID, order_id: UUID
+        self, txn: Txn, *, tenant_id: UUID, order_id: UUID
     ) -> TrustedOrder:  # pragma: no cover - protocol
         """Return the trusted order, or raise.
 

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import Any
 
 from payment_core.security.redact import REDACTED
@@ -322,7 +323,7 @@ class RetentionPolicy:
             return self._periods[category]
         return max(self._periods.values())
 
-    def expired_before(self, category: str, *, now=None):
+    def expired_before(self, category: str, *, now: datetime | None = None) -> datetime:
         """The cutoff datetime before which records of ``category`` have expired."""
         from datetime import timedelta
 

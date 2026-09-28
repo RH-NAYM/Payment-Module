@@ -21,6 +21,8 @@ Framework/database free: stdlib + ``payment_core`` port/domain types only.
 
 from __future__ import annotations
 
+from typing import NoReturn
+
 from payment_core.domain import Payment
 from payment_core.money import Money
 from payment_core.ports.payment_provider import (
@@ -54,7 +56,7 @@ class BasePaymentProvider:
         """Raise :exc:`NotSupportedError` unless ``capability`` is supported."""
         require_supported(self, capability)
 
-    def _must_override(self, capability: Capability) -> None:
+    def _must_override(self, capability: Capability) -> NoReturn:
         raise NotImplementedError(
             f"{self.NAME} declares {capability} as supported but does not "
             "override the corresponding method. This is an adapter bug."
@@ -101,7 +103,13 @@ class BasePaymentProvider:
         self._guard(Capability.RECONCILIATION)
 
     # -- internal -------------------------------------------------------------
-    def _guard(self, capability: Capability) -> None:
-        """Raise NotSupportedError if unsupported, else demand an override."""
+    def _guard(self, capability: Capability) -> NoReturn:
+        """Raise NotSupportedError if unsupported, else demand an override.
+
+        ``NoReturn`` is the point: every capability method above delegates here and
+        has no other body, so a subclass that declares a capability supported but
+        forgets to override the method fails loudly instead of returning ``None``
+        into caller code that expects a provider response.
+        """
         self.require_supported(capability)
         self._must_override(capability)

@@ -33,12 +33,22 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any, TypeAlias
 from uuid import UUID, uuid4
 
 from payment_core.services.idempotency import IdempotencyResult, IdempotencyService
 from payment_core.services.idempotent_operations import IdempotentOperation
 
-__all__ = ["PostgresIdempotencyService"]
+#: A PEP 249 database connection (``psycopg2``/``psycopg`` and equivalents).
+#:
+#: ``Any`` for the same reason as ``ports.repositories.Txn``: this module implements
+#: the PostgreSQL backend but still lives inside ``payment_core``, which must not
+#: import a driver (docs/DEPENDENCY_RULES.md). The connection is supplied by the
+#: gateway that owns the driver, and only PEP 249 methods (``cursor``, ``commit``,
+#: ``close``) are ever called on it.
+DbConnection: TypeAlias = Any
+
+__all__ = ["DbConnection", "PostgresIdempotencyService"]
 
 # Column names follow the Task 09 schema (fastapi_gateway/django_gateway parity).
 #
@@ -80,7 +90,7 @@ _SELECT_RESULT_SQL = f"""
 class PostgresIdempotencyService(IdempotencyService):
     """Atomic, unique-constraint-backed idempotency backend for PostgreSQL.
 
-    :param connect: zero-arg callable returning a PEP 249 connection. A fresh
+    :param connect: zero-arg callable returning a :data:`DbConnection`. A fresh
         connection is opened per operation and closed afterwards, making the
         service safe to share across threads.
     :param tenant_id: the tenant (merchant) whose idempotency namespace this
@@ -90,7 +100,7 @@ class PostgresIdempotencyService(IdempotencyService):
 
     def __init__(
         self,
-        connect: Callable[[], object],
+        connect: Callable[[], DbConnection],
         tenant_id: UUID,
     ) -> None:
         self._connect = connect

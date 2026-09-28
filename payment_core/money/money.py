@@ -148,7 +148,7 @@ class Money:
             return self
         if isinstance(other, Money):
             return other + self
-        return NotImplemented  # type: ignore[return-value]
+        return NotImplemented
 
     def __sub__(self, other: Money) -> Money:
         if not isinstance(other, Money):
@@ -169,7 +169,7 @@ class Money:
         if isinstance(factor, float):
             raise TypeError("Money __mul__ requires a Decimal or int factor, never float.")
         if not isinstance(factor, (Decimal, int, bool)):
-            return NotImplemented  # type: ignore[return-value]
+            return NotImplemented
         if isinstance(factor, bool):
             raise TypeError("Money cannot be multiplied by a bool.")
         return Money(self.amount * Decimal(factor), self.currency)

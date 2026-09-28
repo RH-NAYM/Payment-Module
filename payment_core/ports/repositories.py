@@ -27,7 +27,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import datetime
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from types import TracebackType
+from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, runtime_checkable
 from uuid import UUID
 
 from payment_core.domain.audit_event import AuditEvent
@@ -42,6 +43,19 @@ from payment_core.domain.webhook_event import WebhookEvent
 if TYPE_CHECKING:  # pragma: no cover - import-time only
     from payment_core.services.idempotent_operations import IdempotentOperation
 
+#: The framework's transaction/session handle, threaded through every repository
+#: call as the first argument.
+#:
+#: This is ``Any`` on purpose, and it is the one place in the core where that is
+#: the correct type rather than a missing one. Naming it makes the intent explicit
+#: to both readers and mypy: ``payment_core`` must not import SQLAlchemy's
+#: ``Session`` or Django's connection wrapper (docs/DEPENDENCY_RULES.md), so it
+#: cannot name the concrete type without breaking the framework-independence that
+#: the whole architecture rests on. The handle is opaque here and is passed
+#: straight back to the concrete implementation that created it, which does know
+#: its real type.
+Txn: TypeAlias = Any
+
 __all__ = [
     "AuditEventRepository",
     "IdempotencyRepository",
@@ -49,6 +63,7 @@ __all__ = [
     "ReconciliationRecordRepository",
     "RefundRepository",
     "TransactionRepository",
+    "Txn",
     "UnitOfWork",
     "WebhookEventRepository",
 ]
@@ -58,9 +73,9 @@ __all__ = [
 class PaymentRepository(Protocol):
     """Persistence for the ``Payment`` aggregate (domain-only)."""
 
-    def get(self, txn, payment_id: UUID) -> Payment | None: ...
+    def get(self, txn: Txn, payment_id: UUID) -> Payment | None: ...
 
-    def get_for_update(self, txn, payment_id: UUID) -> Payment | None:
+    def get_for_update(self, txn: Txn, payment_id: UUID) -> Payment | None:
         """Fetch a payment AND acquire a row lock (``SELECT ... FOR UPDATE``).
 
         Must be used before any state-changing validation so concurrent
@@ -69,10 +84,10 @@ class PaymentRepository(Protocol):
         ...
 
     def get_by_idempotency_key(
-        self, txn, tenant_id: UUID, idempotency_key: str
+        self, txn: Txn, tenant_id: UUID, idempotency_key: str
     ) -> Payment | None: ...
 
-    def get_by_provider_payment_id(self, txn, provider_payment_id: str) -> Payment | None:
+    def get_by_provider_payment_id(self, txn: Txn, provider_payment_id: str) -> Payment | None:
         """Fetch a payment by the provider's identifier.
 
         Used by the webhook pipeline (Task 12) to resolve which local payment a
@@ -80,17 +95,17 @@ class PaymentRepository(Protocol):
         """
         ...
 
-    def create(self, txn, payment: Payment) -> Payment:
+    def create(self, txn: Txn, payment: Payment) -> Payment:
         """Insert a new payment (typically in ``CREATED`` state)."""
         ...
 
-    def save(self, txn, payment: Payment) -> Payment:
+    def save(self, txn: Txn, payment: Payment) -> Payment:
         """Persist a state-machine-produced payment (status/audit trail)."""
         ...
 
     def find_stale(
         self,
-        txn,
+        txn: Txn,
         statuses: Iterable[PaymentStatus],
         older_than: datetime,
         *,
@@ -113,7 +128,7 @@ class PaymentRepository(Protocol):
 class TransactionRepository(Protocol):
     """Append-only money-movement ledger for a payment."""
 
-    def append(self, txn, tenant_id: UUID, transaction: Transaction) -> Transaction:
+    def append(self, txn: Txn, tenant_id: UUID, transaction: Transaction) -> Transaction:
         """Insert a new immutable transaction record."""
         ...
 
@@ -129,11 +144,11 @@ class RefundRepository(Protocol):
     record the provider's answer to a refund it already created.
     """
 
-    def get(self, txn, refund_id: UUID) -> Refund | None: ...
+    def get(self, txn: Txn, refund_id: UUID) -> Refund | None: ...
 
-    def create(self, txn, refund: Refund) -> Refund: ...
+    def create(self, txn: Txn, refund: Refund) -> Refund: ...
 
-    def save(self, txn, refund: Refund) -> Refund:
+    def save(self, txn: Txn, refund: Refund) -> Refund:
         """Persist a lifecycle change (status / provider refund id) on an existing
         refund. Must raise
         :class:`payment_core.exceptions.RefundNotFoundError` when the refund does
@@ -141,11 +156,13 @@ class RefundRepository(Protocol):
         """
         ...
 
-    def list_for_payment(self, txn, payment_id: UUID) -> list[Refund]:
+    def list_for_payment(self, txn: Txn, payment_id: UUID) -> list[Refund]:
         """Every refund recorded against a payment — the refund ceiling's input set."""
         ...
 
-    def get_by_idempotency_key(self, txn, tenant_id: UUID, idempotency_key: str) -> Refund | None:
+    def get_by_idempotency_key(
+        self, txn: Txn, tenant_id: UUID, idempotency_key: str
+    ) -> Refund | None:
         """The refund a previous request with this key already created, if any."""
         ...
 
@@ -162,7 +179,7 @@ class IdempotencyRepository(Protocol):
 
     def get(
         self,
-        txn,
+        txn: Txn,
         tenant_id: UUID,
         key: str,
         operation: IdempotentOperation,
@@ -170,7 +187,7 @@ class IdempotencyRepository(Protocol):
 
     def create(
         self,
-        txn,
+        txn: Txn,
         tenant_id: UUID,
         record: IdempotencyRecord,
     ) -> IdempotencyRecord:
@@ -184,7 +201,7 @@ class IdempotencyRepository(Protocol):
 
     def mark_completed(
         self,
-        txn,
+        txn: Txn,
         tenant_id: UUID,
         key: str,
         operation: IdempotentOperation,
@@ -196,15 +213,15 @@ class IdempotencyRepository(Protocol):
 class WebhookEventRepository(Protocol):
     """Append-only persistence for inbound provider webhook events."""
 
-    def append(self, txn, tenant_id: UUID, event: WebhookEvent) -> WebhookEvent: ...
+    def append(self, txn: Txn, tenant_id: UUID, event: WebhookEvent) -> WebhookEvent: ...
 
-    def get_by_provider_event_id(self, txn, provider_event_id: str) -> WebhookEvent | None:
+    def get_by_provider_event_id(self, txn: Txn, provider_event_id: str) -> WebhookEvent | None:
         """Used for replay/dedup checks (Task 12)."""
         ...
 
     def update_status(
         self,
-        txn,
+        txn: Txn,
         event_id: UUID,
         status: WebhookEventStatus,
         *,
@@ -229,12 +246,12 @@ class ReconciliationRecordRepository(Protocol):
     """
 
     def append(
-        self, txn, tenant_id: UUID, record: ReconciliationRecord
+        self, txn: Txn, tenant_id: UUID, record: ReconciliationRecord
     ) -> ReconciliationRecord: ...
 
-    def get(self, txn, record_id: UUID) -> ReconciliationRecord | None: ...
+    def get(self, txn: Txn, record_id: UUID) -> ReconciliationRecord | None: ...
 
-    def list_unresolved(self, txn, *, limit: int = 100) -> list[ReconciliationRecord]:
+    def list_unresolved(self, txn: Txn, *, limit: int = 100) -> list[ReconciliationRecord]:
         """Records awaiting human resolution (``resolved_at IS NULL``)."""
         ...
 
@@ -243,7 +260,7 @@ class ReconciliationRecordRepository(Protocol):
 class AuditEventRepository(Protocol):
     """Append-only audit trail (never updated, never deleted)."""
 
-    def append(self, txn, tenant_id: UUID, event: AuditEvent) -> AuditEvent: ...
+    def append(self, txn: Txn, tenant_id: UUID, event: AuditEvent) -> AuditEvent: ...
 
 
 @runtime_checkable
@@ -266,6 +283,11 @@ class UnitOfWork(Protocol):
     reconciliations: ReconciliationRecordRepository
 
     def __enter__(self) -> UnitOfWork: ...
-    def __exit__(self, exc_type, exc_value, traceback) -> None: ...
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
     def commit(self) -> None: ...
     def rollback(self) -> None: ...

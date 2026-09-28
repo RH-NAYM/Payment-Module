@@ -35,6 +35,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid4
 
 from payment_core.domain.audit_event import AuditEvent
@@ -49,6 +50,7 @@ from payment_core.domain.enums import (
 from payment_core.domain.payment import Payment
 from payment_core.domain.refund import Refund
 from payment_core.domain.transaction import Transaction
+from payment_core.domain.webhook_event import WebhookEvent
 from payment_core.exceptions import (
     MissingIdempotencyKeyError,
     PaymentNotFoundError,
@@ -58,7 +60,11 @@ from payment_core.exceptions import (
     RefundNotFoundError,
 )
 from payment_core.money import Money
-from payment_core.ports.payment_provider import Capability, require_supported
+from payment_core.ports.payment_provider import (
+    Capability,
+    PaymentProvider,
+    require_supported,
+)
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.services.audit import AuditService
 from payment_core.services.idempotency import IdempotencyService
@@ -66,6 +72,10 @@ from payment_core.services.idempotent_operations import IdempotentOperation
 from payment_core.services.observability import MetricName
 from payment_core.services.observability import metrics as _metrics
 from payment_core.services.repository_workflows import execute_state_transition
+from payment_core.services.webhook_pipeline import (
+    WebhookOutcome,
+    WebhookRequest,
+)
 
 __all__ = [
     "NON_CONSUMING_REFUND_STATUSES",
@@ -163,7 +173,7 @@ class RefundService:
         self,
         *,
         uow_factory: Callable[[], UnitOfWork],
-        provider,
+        provider: PaymentProvider,
         idempotency: IdempotencyService | None = None,
         captured_amount_of: Callable[[Payment], Money] | None = None,
         actor: str = "refund-service",
@@ -424,7 +434,14 @@ class RefundService:
     # ==================================================================
     # Refund webhook handling (extends the Task 12 pipeline)
     # ==================================================================
-    def handle_refund_webhook(self, *, uow, request, event, parsed):
+    def handle_refund_webhook(
+        self,
+        *,
+        uow: UnitOfWork,
+        request: WebhookRequest,
+        event: WebhookEvent,
+        parsed: Any,
+    ) -> WebhookOutcome:
         """Handler for ``WebhookIntent.REFUND``, plugged into Task 12's pipeline.
 
         A provider confirms or rejects a refund asynchronously. As with payment

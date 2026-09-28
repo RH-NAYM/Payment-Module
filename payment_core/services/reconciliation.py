@@ -58,7 +58,7 @@ from payment_core.domain.reconciliation_record import ReconciliationRecord
 from payment_core.domain.state_machine import PaymentStateMachine
 from payment_core.exceptions import InvalidStateTransitionError, ReconciliationError
 from payment_core.money import Money
-from payment_core.ports.payment_provider import Capability
+from payment_core.ports.payment_provider import Capability, PaymentProvider
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.services.audit import AuditService
 from payment_core.services.observability import MetricName
@@ -234,7 +234,7 @@ class ReconciliationEngine:
         self,
         *,
         uow_factory: Callable[[], UnitOfWork],
-        provider,
+        provider: PaymentProvider,
         config: ReconciliationConfig | None = None,
         now_fn: Callable[[], datetime] = utcnow,
     ) -> None:
@@ -662,7 +662,7 @@ class ReconciliationEngine:
 def run_reconciliation_batch(
     *,
     uow_factory: Callable[[], UnitOfWork],
-    provider,
+    provider: PaymentProvider,
     config: ReconciliationConfig | None = None,
     tenant_id: UUID | None = None,
     now_fn: Callable[[], datetime] = utcnow,

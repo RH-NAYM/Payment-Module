@@ -18,9 +18,14 @@ Nothing here trusts the webhook body. The pipeline uses this plus
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 from payment_core.domain.clock import utcnow
+
+if TYPE_CHECKING:  # pragma: no cover - annotations only
+    from payment_core.ports.repositories import Txn, WebhookEventRepository
 
 __all__ = [
     "ReplayProtection",
@@ -73,8 +78,8 @@ class ReplayProtection:
         self,
         *,
         max_age_seconds: int = 300,
-        now_fn=utcnow,
-        verify_signature_fn=None,
+        now_fn: Callable[[], datetime] = utcnow,
+        verify_signature_fn: Callable[..., bool] | None = None,
     ) -> None:
         """
         :param max_age_seconds: maximum accepted webhook age (freshness window).
@@ -99,7 +104,7 @@ class ReplayProtection:
             raise StaleWebhookError(timestamp, age, self.max_age_seconds)
 
     def verify_signature(
-        self, provider, *, payload: object, signature: str, timestamp: str
+        self, provider: Any, *, payload: object, signature: str, timestamp: str
     ) -> None:
         """Verify the webhook signature via the provider's own scheme.
 
@@ -114,7 +119,9 @@ class ReplayProtection:
         if not ok:
             raise WebhookSignatureError()
 
-    def is_duplicate(self, repository, txn, provider_event_id: str) -> bool:
+    def is_duplicate(
+        self, repository: WebhookEventRepository, txn: Txn, provider_event_id: str
+    ) -> bool:
         """True iff ``provider_event_id`` was already persisted (event-ID replay).
 
         Uses the ``WebhookEventRepository`` look-up; the DB unique constraint is

@@ -36,14 +36,15 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
 
 from payment_core.domain.audit_event import AuditEvent
 from payment_core.domain.clock import utcnow
-from payment_core.domain.enums import AuditAction
+from payment_core.domain.enums import AuditAction, PaymentStatus
+from payment_core.ports.repositories import AuditEventRepository, Txn
 from payment_core.security.redaction import redact_mapping, redact_text
 
 __all__ = [
@@ -100,7 +101,7 @@ def current_audit_context() -> AuditContext:
     return _context.get() or AuditContext()
 
 
-def set_audit_context(context: AuditContext):
+def set_audit_context(context: AuditContext) -> Token[AuditContext | None]:
     """Set the ambient context; returns a token for ``reset``."""
     return _context.set(context)
 
@@ -114,7 +115,7 @@ class audit_context:
 
     def __init__(self, context: AuditContext) -> None:
         self._context = context
-        self._token = None
+        self._token: Token[AuditContext | None] | None = None
 
     def __enter__(self) -> AuditContext:
         self._token = _context.set(self._context)
@@ -134,7 +135,7 @@ class AuditService:
         and the state change are atomic.
     """
 
-    def __init__(self, repository: object | None = None) -> None:
+    def __init__(self, repository: AuditEventRepository | None = None) -> None:
         self._repository = repository
 
     # ------------------------------------------------------------------
@@ -191,7 +192,7 @@ class AuditService:
             correlation_id=ctx.correlation_id,
         )
 
-    def write(self, txn: object, tenant_id: UUID, event: AuditEvent) -> AuditEvent:
+    def write(self, txn: Txn, tenant_id: UUID, event: AuditEvent) -> AuditEvent:
         """Append ``event`` through the repository.
 
         Raises if no repository was supplied: silently discarding an audit write
@@ -204,7 +205,7 @@ class AuditService:
             )
         return self._repository.append(txn, tenant_id, event)
 
-    def record_and_write(self, txn: object, tenant_id: UUID, **kwargs: Any) -> AuditEvent:
+    def record_and_write(self, txn: Txn, tenant_id: UUID, **kwargs: Any) -> AuditEvent:
         """Build and append in one step, inside the caller's transaction."""
         event = self.record(**kwargs)
         return self.write(txn, tenant_id, event)
@@ -243,8 +244,8 @@ class AuditService:
         self,
         *,
         payment_id: UUID,
-        previous,
-        current,
+        previous: PaymentStatus,
+        current: PaymentStatus,
         reason: str | None = None,
         context: AuditContext | None = None,
     ) -> AuditEvent:

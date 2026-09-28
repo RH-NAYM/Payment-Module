@@ -44,6 +44,7 @@ from payment_core.providers.mock.modes import (
     MockAuthorizeResponse,
     MockCancelResponse,
     MockCaptureResponse,
+    MockCreatePaymentRequest,
     MockCreatePaymentResponse,
     MockGetPaymentResponse,
     MockGetRefundResponse,
@@ -93,7 +94,20 @@ class MockProvider(BasePaymentProvider):
     # ------------------------------------------------------------------
     # internal helpers
     # ------------------------------------------------------------------
-    def _get_payment_or_404(self, provider_payment_id: str) -> MockPaymentState:
+    def _get_payment_or_404(self, provider_payment_id: str | None) -> MockPaymentState:
+        """Look up provider-side state, or raise the provider's 404.
+
+        ``provider_payment_id`` is optional because ``Payment.provider_payment_id``
+        is: a payment that was never successfully sent to the provider has none. That
+        is a distinct situation from "the provider has never heard of this id", so it
+        gets its own message rather than being looked up as ``None``.
+        """
+        if provider_payment_id is None:
+            raise MockProviderError(
+                "Payment has no provider_payment_id; it was never created at the provider",
+                code="NOT_FOUND",
+                http_status=404,
+            )
         state = self._payments.get(provider_payment_id)
         if state is None:
             raise MockProviderError(
@@ -146,7 +160,16 @@ class MockProvider(BasePaymentProvider):
     # ------------------------------------------------------------------
     def create_payment(self, request: object) -> MockCreatePaymentResponse:
         self.require_supported(Capability.CREATE_PAYMENT)
-        req = request  # MockCreatePaymentRequest
+        # The port types `request` as `object` so the core never depends on any one
+        # provider's request shape. Checking it here turns that duck-typing into a
+        # checked assumption and gives a clear error instead of an AttributeError
+        # somewhere further down.
+        if not isinstance(request, MockCreatePaymentRequest):
+            raise TypeError(
+                "MockProvider.create_payment expects a MockCreatePaymentRequest, "
+                f"got {type(request).__name__}"
+            )
+        req = request
         mode = _resolve_mode(req.mode, req.meta, self.default_mode)
 
         if mode == SimulationMode.PROVIDER_ERROR:

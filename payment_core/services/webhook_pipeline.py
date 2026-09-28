@@ -55,7 +55,7 @@ from payment_core.domain.enums import AuditAction, PaymentStatus, WebhookEventSt
 from payment_core.domain.payment import Payment
 from payment_core.domain.webhook_event import WebhookEvent
 from payment_core.exceptions import InvalidStateTransitionError
-from payment_core.ports.payment_provider import Capability, require_supported
+from payment_core.ports.payment_provider import Capability, PaymentProvider, require_supported
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.services.audit import AuditService
 from payment_core.services.idempotency import IdempotencyService
@@ -312,7 +312,7 @@ class WebhookPipeline:
         self,
         *,
         uow_factory: Callable[[], UnitOfWork],
-        provider,
+        provider: PaymentProvider,
         idempotency: IdempotencyService | None = None,
         replay: ReplayProtection | None = None,
         retry_engine: RetryEngine | None = None,

@@ -41,7 +41,7 @@ import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -130,7 +130,7 @@ class log_context:
         self._context = (context or base).merged(**overrides) if overrides else (context or base)
         if context is not None and not overrides:
             self._context = base.merged(**context.as_fields())
-        self._token = None
+        self._token: Token[LogContext | None] | None = None
 
     def __enter__(self) -> LogContext:
         self._token = _log_context.set(self._context)

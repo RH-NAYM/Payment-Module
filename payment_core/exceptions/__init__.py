@@ -32,9 +32,14 @@ The placeholder modules re-export from here; there is exactly one class per conc
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from payment_core.error_taxonomy import ErrorClass
+
+if TYPE_CHECKING:  # pragma: no cover - annotations only (PEP 563 defers evaluation)
+    from payment_core.domain.enums import PaymentStatus
+    from payment_core.money import Money
 
 __all__ = [
     "PaymentError",
@@ -283,7 +288,12 @@ class InvalidStateTransitionError(StateError):
 
     default_code = "payment.invalid_state_transition"
 
-    def __init__(self, current, target, reason: str | None = None) -> None:
+    def __init__(
+        self,
+        current: PaymentStatus,
+        target: PaymentStatus,
+        reason: str | None = None,
+    ) -> None:
         self.current = current
         self.target = target
         self.reason = reason
@@ -310,7 +320,7 @@ class IdempotencyConflictError(StateError):
 
     default_code = "idempotency.conflict"
 
-    def __init__(self, tenant_id, key: str, operation: str) -> None:
+    def __init__(self, tenant_id: UUID, key: str, operation: str) -> None:
         self.tenant_id = tenant_id
         self.key = key
         self.operation = operation
@@ -448,7 +458,14 @@ class RefundCeilingExceededError(RefundError):
     default_code = "refund.ceiling_exceeded"
     error_class = ErrorClass.VALIDATION
 
-    def __init__(self, *, payment_id, requested, already_refunded, captured) -> None:
+    def __init__(
+        self,
+        *,
+        payment_id: UUID,
+        requested: Money,
+        already_refunded: Money,
+        captured: Money,
+    ) -> None:
         self.payment_id = payment_id
         self.requested = requested
         self.already_refunded = already_refunded
@@ -473,7 +490,7 @@ class RefundNotAllowedError(RefundError):
 
     default_code = "refund.not_allowed"
 
-    def __init__(self, payment_id, status) -> None:
+    def __init__(self, payment_id: UUID, status: PaymentStatus) -> None:
         self.payment_id = payment_id
         self.status = status
         super().__init__(
@@ -504,7 +521,13 @@ class AmountMismatchError(ReconciliationError):
     default_code = "reconciliation.amount_mismatch"
     error_class = ErrorClass.PERMANENT
 
-    def __init__(self, *, payment_id, local_amount, provider_amount) -> None:
+    def __init__(
+        self,
+        *,
+        payment_id: UUID,
+        local_amount: Money,
+        provider_amount: Money,
+    ) -> None:
         self.payment_id = payment_id
         self.local_amount = local_amount
         self.provider_amount = provider_amount
@@ -541,7 +564,7 @@ class RateLimitError(PaymentError):
     default_code = "rate_limit.exceeded"
     error_class = ErrorClass.RATE_LIMITED
 
-    def __init__(self, message: str, *, retry_after_seconds: int = 0, **kwargs) -> None:
+    def __init__(self, message: str, *, retry_after_seconds: int = 0, **kwargs: Any) -> None:
         self.retry_after_seconds = retry_after_seconds
         super().__init__(message, **kwargs)
 

@@ -53,8 +53,11 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
+from types import TracebackType
 from typing import Any
 from uuid import UUID
+
+from payment_core.ports.repositories import UnitOfWork
 
 __all__ = [
     "CrossTenantAccessError",
@@ -445,7 +448,7 @@ class TenantScopedUnitOfWork:
         "reconciliations",
     )
 
-    def __init__(self, uow: object, context: TenantContext) -> None:
+    def __init__(self, uow: UnitOfWork, context: TenantContext) -> None:
         if not isinstance(context, TenantContext):
             raise TenantContextRequiredError("TenantScopedUnitOfWork requires a TenantContext.")
         self._uow = uow
@@ -470,7 +473,12 @@ class TenantScopedUnitOfWork:
         self._uow.__enter__()
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         return self._uow.__exit__(exc_type, exc_value, traceback)
 
     def commit(self) -> None:

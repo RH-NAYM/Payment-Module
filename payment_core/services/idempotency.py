@@ -97,12 +97,16 @@ class IdempotencyService:
               ``result_ref`` identifies the prior result (payment_id, etc.) and
               the caller should return the previously stored response.
         """
-        ...
+        raise NotImplementedError
 
     def check_existing(self, *, key: str, operation: IdempotentOperation) -> str | None:
         """Quick check if a key already exists and is completed.
 
         Returns the result_ref if the key+operation is completed, or None if
         no record exists (or it is still in progress).
+
+        Optional convenience, not part of the minimal interface — but a backend that
+        does not implement it must say so rather than return ``None``, which a caller
+        would read as "no prior request" and then process a duplicate.
         """
-        ...  # optional convenience; not required for the minimal interface
+        raise NotImplementedError

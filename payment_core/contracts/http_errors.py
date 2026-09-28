@@ -146,7 +146,7 @@ def map_exception(error: BaseException) -> tuple[ErrorMapping, str]:
     listed.
     """
     for candidate in type(error).__mro__:
-        mapping = ERROR_MAP.get(candidate)  # type: ignore[arg-type]
+        mapping = ERROR_MAP.get(candidate)
         if mapping is not None:
             return mapping, mapping.message or str(error)
     return GENERIC_500, GENERIC_500.message or "Internal error"

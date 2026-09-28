@@ -8,11 +8,10 @@ traceable. Sensitive payload content is never stored here — only a hash.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
-from typing import Mapping
-
 
 from payment_core.domain.clock import utcnow
 from payment_core.domain.enums import WebhookEventStatus

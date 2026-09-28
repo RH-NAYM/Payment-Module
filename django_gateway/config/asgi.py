@@ -1,4 +1,5 @@
 """ASGI config for the Django gateway (Task 09)."""
+
 import os
 
 from django.core.asgi import get_asgi_application

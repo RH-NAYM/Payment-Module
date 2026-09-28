@@ -28,9 +28,11 @@ this hierarchy rather than separate types, so every ``except`` clause written
 against them keeps working while the objects gain the structured behaviour above.
 The placeholder modules re-export from here; there is exactly one class per concept.
 """
+
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from payment_core.error_taxonomy import ErrorClass
 
@@ -446,9 +448,7 @@ class RefundCeilingExceededError(RefundError):
     default_code = "refund.ceiling_exceeded"
     error_class = ErrorClass.VALIDATION
 
-    def __init__(
-        self, *, payment_id, requested, already_refunded, captured
-    ) -> None:
+    def __init__(self, *, payment_id, requested, already_refunded, captured) -> None:
         self.payment_id = payment_id
         self.requested = requested
         self.already_refunded = already_refunded

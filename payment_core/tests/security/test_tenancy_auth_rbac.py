@@ -10,12 +10,13 @@ Covers the acceptance criteria:
   timestamp and a replayed nonce;
 * rate limits are configurable along all five dimensions, never hardcoded.
 """
+
 from __future__ import annotations
 
 import os
 import threading
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -45,9 +46,9 @@ from payment_core.security.rate_limit import (
     EndpointCategory,
     InMemoryRateLimiterBackend,
     RateLimitConfig,
+    RateLimiter,
     RateLimitExceeded,
     RateLimitRule,
-    RateLimiter,
     RequestIdentity,
 )
 from payment_core.security.rbac import (
@@ -56,7 +57,6 @@ from payment_core.security.rbac import (
     Permission,
     PermissionDeniedError,
     Role,
-    has_permission,
     permissions_for,
     require_permission,
 )
@@ -113,9 +113,7 @@ class TenantContextTests(unittest.TestCase):
                     raise RuntimeError("boom")
             except RuntimeError:
                 pass
-            self.assertIs(
-                current_tenant(), first, "a failed request must not leak its scope"
-            )
+            self.assertIs(current_tenant(), first, "a failed request must not leak its scope")
         with self.assertRaises(TenantContextRequiredError):
             current_tenant()
 
@@ -173,25 +171,19 @@ class CrossTenantIsolationTests(unittest.TestCase):
     def test_a_tenant_filtered_query_is_forced_to_this_tenant(self):
         from payment_core.domain.clock import utcnow
 
-        stale = make_payment(
-            merchant_id=self.tenant_a, amount=AMOUNT, status=PaymentStatus.PENDING
-        )
+        stale = make_payment(merchant_id=self.tenant_a, amount=AMOUNT, status=PaymentStatus.PENDING)
         object.__setattr__(stale, "updated_at", utcnow() - timedelta(days=1))
         self.store.seed_payment(stale)
         # find_stale takes a tenant_id, so the wrapper injects this tenant's:
         # tenant B's scan simply does not see tenant A's stuck payment.
         with self._scoped_b() as uow:
-            found = uow.payments.find_stale(
-                uow.txn, (PaymentStatus.PENDING,), utcnow()
-            )
+            found = uow.payments.find_stale(uow.txn, (PaymentStatus.PENDING,), utcnow())
         self.assertEqual(found, [])
 
         with TenantScopedUnitOfWork(
             FakeUnitOfWork(self.store), TenantContext.for_tenant(self.tenant_a)
         ) as uow:
-            found = uow.payments.find_stale(
-                uow.txn, (PaymentStatus.PENDING,), utcnow()
-            )
+            found = uow.payments.find_stale(uow.txn, (PaymentStatus.PENDING,), utcnow())
         self.assertEqual([p.payment_id for p in found], [stale.payment_id])
 
     def test_passing_another_tenants_id_explicitly_is_refused(self):
@@ -237,9 +229,7 @@ class CrossTenantIsolationTests(unittest.TestCase):
             TenantScopedRepository(object(), None)  # type: ignore[arg-type]
 
     def test_unreviewed_repository_methods_are_not_silently_forwarded(self):
-        scoped = TenantScopedRepository(
-            FakeUnitOfWork(self.store).payments, self.context_b
-        )
+        scoped = TenantScopedRepository(FakeUnitOfWork(self.store).payments, self.context_b)
         with self.assertRaises(AttributeError):
             scoped.list_every_payment_ever  # noqa: B018
 
@@ -374,7 +364,7 @@ class RbacTests(unittest.TestCase):
 # ===========================================================================
 class _Clock:
     def __init__(self, start: datetime | None = None) -> None:
-        self.now = start or datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.now = start or datetime(2026, 1, 1, tzinfo=UTC)
 
     def __call__(self) -> datetime:
         return self.now
@@ -445,11 +435,7 @@ class JwtTests(unittest.TestCase):
         header, payload, signature = token.split(".")
         decoded = json.loads(base64.urlsafe_b64decode(payload + "=="))
         decoded["roles"] = ["SUPER_ADMIN"]
-        forged = (
-            base64.urlsafe_b64encode(json.dumps(decoded).encode())
-            .rstrip(b"=")
-            .decode()
-        )
+        forged = base64.urlsafe_b64encode(json.dumps(decoded).encode()).rstrip(b"=").decode()
         with self.assertRaises(InvalidTokenError):
             self.service.validate(f"{header}.{forged}.{signature}")
 
@@ -656,9 +642,7 @@ class HmacRequestTests(unittest.TestCase):
 
     def test_a_record_refuses_a_non_hash_secret(self):
         with self.assertRaises(ValueError):
-            ApiKeyRecord(
-                key_id="pk_x", secret_hash="plaintext-secret", tenant_id=self.tenant
-            )
+            ApiKeyRecord(key_id="pk_x", secret_hash="plaintext-secret", tenant_id=self.tenant)
 
     def test_canonical_request_covers_every_signed_field(self):
         request = self._request(query="a=1")
@@ -729,9 +713,7 @@ class RateLimitTests(unittest.TestCase):
                         name=f"per-{dimension.value.lower()}",
                     ),
                 )
-                limiter = RateLimiter(
-                    backend=InMemoryRateLimiterBackend(), config=config
-                )
+                limiter = RateLimiter(backend=InMemoryRateLimiterBackend(), config=config)
                 identity = RequestIdentity(
                     ip="1.1.1.1",
                     tenant_id=self.tenant,
@@ -739,12 +721,8 @@ class RateLimitTests(unittest.TestCase):
                     user_id="u1",
                     endpoint="/x",
                 )
-                self.assertTrue(
-                    limiter.check(EndpointCategory.PUBLIC_READ, identity).allowed
-                )
-                self.assertFalse(
-                    limiter.check(EndpointCategory.PUBLIC_READ, identity).allowed
-                )
+                self.assertTrue(limiter.check(EndpointCategory.PUBLIC_READ, identity).allowed)
+                self.assertFalse(limiter.check(EndpointCategory.PUBLIC_READ, identity).allowed)
 
     def test_limits_are_not_hardcoded_at_the_call_site(self):
         tight = RateLimitConfig().with_rule(
@@ -755,15 +733,11 @@ class RateLimitTests(unittest.TestCase):
         )
         limiter = RateLimiter(backend=InMemoryRateLimiterBackend(), config=tight)
         identity = RequestIdentity(tenant_id=self.tenant)
-        results = [
-            limiter.check(EndpointCategory.REFUND, identity).allowed for _ in range(3)
-        ]
+        results = [limiter.check(EndpointCategory.REFUND, identity).allowed for _ in range(3)]
         self.assertEqual(results, [True, True, False])
 
     def test_different_dimension_values_get_separate_budgets(self):
-        rule = RateLimitRule(
-            limit=1, window_seconds=60, dimensions=(Dimension.TENANT,), name="t"
-        )
+        rule = RateLimitRule(limit=1, window_seconds=60, dimensions=(Dimension.TENANT,), name="t")
         limiter = RateLimiter(
             backend=InMemoryRateLimiterBackend(),
             config=RateLimitConfig().with_rule(EndpointCategory.PAYMENT_CREATE, rule),
@@ -789,9 +763,7 @@ class RateLimitTests(unittest.TestCase):
                 name="payment_create_vip",
             ),
         )
-        self.assertEqual(
-            config.rule_for(EndpointCategory.PAYMENT_CREATE, vip).limit, 1000
-        )
+        self.assertEqual(config.rule_for(EndpointCategory.PAYMENT_CREATE, vip).limit, 1000)
         self.assertEqual(
             config.rule_for(EndpointCategory.PAYMENT_CREATE, uuid4()).limit,
             DEFAULT_PROFILE[EndpointCategory.PAYMENT_CREATE].limit,
@@ -800,9 +772,7 @@ class RateLimitTests(unittest.TestCase):
     def test_enforce_raises_with_a_usable_retry_after(self):
         config = RateLimitConfig().with_rule(
             EndpointCategory.AUTHENTICATION,
-            RateLimitRule(
-                limit=1, window_seconds=45, dimensions=(Dimension.IP,), name="auth"
-            ),
+            RateLimitRule(limit=1, window_seconds=45, dimensions=(Dimension.IP,), name="auth"),
         )
         limiter = RateLimiter(backend=InMemoryRateLimiterBackend(), config=config)
         identity = RequestIdentity(ip="9.9.9.9")
@@ -818,9 +788,7 @@ class RateLimitTests(unittest.TestCase):
         backend = InMemoryRateLimiterBackend(time_fn=lambda: ticks["t"])
         config = RateLimitConfig().with_rule(
             EndpointCategory.PUBLIC_READ,
-            RateLimitRule(
-                limit=1, window_seconds=10, dimensions=(Dimension.IP,), name="pub"
-            ),
+            RateLimitRule(limit=1, window_seconds=10, dimensions=(Dimension.IP,), name="pub"),
         )
         limiter = RateLimiter(backend=backend, config=config)
         identity = RequestIdentity(ip="2.2.2.2")
@@ -857,9 +825,7 @@ class RateLimitTests(unittest.TestCase):
         )
         identity = RequestIdentity(ip="3.3.3.3")
         for _ in range(100):
-            self.assertTrue(
-                limiter.check(EndpointCategory.AUTHENTICATION, identity).allowed
-            )
+            self.assertTrue(limiter.check(EndpointCategory.AUTHENTICATION, identity).allowed)
 
     def test_an_unauthenticated_request_is_still_counted(self):
         # No user id: the auth limit must still apply, by IP.
@@ -880,9 +846,7 @@ class RateLimitTests(unittest.TestCase):
     def test_concurrent_requests_do_not_exceed_the_limit(self):
         config = RateLimitConfig().with_rule(
             EndpointCategory.PAYMENT_CREATE,
-            RateLimitRule(
-                limit=10, window_seconds=60, dimensions=(Dimension.TENANT,), name="pc"
-            ),
+            RateLimitRule(limit=10, window_seconds=60, dimensions=(Dimension.TENANT,), name="pc"),
         )
         limiter = RateLimiter(backend=InMemoryRateLimiterBackend(), config=config)
         identity = RequestIdentity(tenant_id=self.tenant)

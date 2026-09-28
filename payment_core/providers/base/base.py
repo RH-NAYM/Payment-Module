@@ -25,7 +25,6 @@ from payment_core.domain import Payment
 from payment_core.money import Money
 from payment_core.ports.payment_provider import (
     Capability,
-    NotSupportedError,
     require_supported,
 )
 
@@ -92,9 +91,7 @@ class BasePaymentProvider:
     def get_refund(self, provider_refund_id: str) -> object:
         self._guard(Capability.GET_REFUND)
 
-    def verify_webhook(
-        self, *, payload: object, signature: str, timestamp: str
-    ) -> bool:
+    def verify_webhook(self, *, payload: object, signature: str, timestamp: str) -> bool:
         self._guard(Capability.WEBHOOK_VERIFICATION)
 
     def parse_webhook(self, payload: object) -> object:

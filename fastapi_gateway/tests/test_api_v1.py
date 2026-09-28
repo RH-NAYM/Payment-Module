@@ -10,6 +10,7 @@ Covers the acceptance criteria:
 * the reconciliation trigger is RBAC-protected;
 * configuration is environment-driven and no secret is hardcoded.
 """
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -33,18 +34,14 @@ def _now_iso() -> str:
 
 
 def _create_payment(harness, **overrides):
-    order = overrides.pop("order", None) or harness.orders.add(
-        tenant_id=harness.tenant_id
-    )
+    order = overrides.pop("order", None) or harness.orders.add(tenant_id=harness.tenant_id)
     body = {
         "order_id": str(order.order_id),
         "provider": "mock",
         "idempotency_key": overrides.pop("idempotency_key", f"key-{uuid4().hex[:12]}"),
     }
     body.update(overrides)
-    return harness.client.post(
-        "/api/v1/payments", json=body, headers=harness.auth()
-    ), order
+    return harness.client.post("/api/v1/payments", json=body, headers=harness.auth()), order
 
 
 # ===========================================================================
@@ -82,7 +79,7 @@ class TestAuthentication:
     def test_an_error_body_never_carries_a_traceback(self, harness):
         response = harness.client.get(f"/api/v1/payments/{uuid4()}")
         body = response.text.lower()
-        for leak in ("traceback", "file \"", "site-packages", "sqlalchemy"):
+        for leak in ("traceback", 'file "', "site-packages", "sqlalchemy"):
             assert leak not in body
 
 
@@ -200,24 +197,18 @@ class TestPayments:
     def test_get_returns_the_payment(self, harness):
         created, _ = _create_payment(harness)
         payment_id = created.json()["payment_id"]
-        response = harness.client.get(
-            f"/api/v1/payments/{payment_id}", headers=harness.auth()
-        )
+        response = harness.client.get(f"/api/v1/payments/{payment_id}", headers=harness.auth())
         assert response.status_code == 200
         assert response.json()["payment_id"] == payment_id
 
     def test_get_of_an_unknown_payment_is_404(self, harness):
-        response = harness.client.get(
-            f"/api/v1/payments/{uuid4()}", headers=harness.auth()
-        )
+        response = harness.client.get(f"/api/v1/payments/{uuid4()}", headers=harness.auth())
         assert response.status_code == 404
         assert response.json()["code"] == "payment.not_found"
 
     def test_reading_another_tenants_payment_is_404_and_leaks_nothing(self, harness):
         foreign = harness.store.seed_payment(
-            make_payment(
-                merchant_id=uuid4(), amount=AMOUNT, status=PaymentStatus.COMPLETED
-            )
+            make_payment(merchant_id=uuid4(), amount=AMOUNT, status=PaymentStatus.COMPLETED)
         )
         response = harness.client.get(
             f"/api/v1/payments/{foreign.payment_id}", headers=harness.auth()
@@ -342,9 +333,7 @@ class TestRefunds:
 
     def test_refunding_an_uncaptured_payment_is_refused(self, harness):
         payment = harness.store.seed_payment(
-            make_payment(
-                merchant_id=harness.tenant_id, amount=AMOUNT, status=PaymentStatus.PENDING
-            )
+            make_payment(merchant_id=harness.tenant_id, amount=AMOUNT, status=PaymentStatus.PENDING)
         )
         response = harness.client.post(
             "/api/v1/refunds",
@@ -359,9 +348,7 @@ class TestRefunds:
 
     def test_refunding_another_tenants_payment_is_404(self, harness):
         foreign = harness.store.seed_payment(
-            make_payment(
-                merchant_id=uuid4(), amount=AMOUNT, status=PaymentStatus.COMPLETED
-            )
+            make_payment(merchant_id=uuid4(), amount=AMOUNT, status=PaymentStatus.COMPLETED)
         )
         response = harness.client.post(
             "/api/v1/refunds",
@@ -437,9 +424,7 @@ class TestWebhooks:
         assert hook.json()["status"] == "APPLIED", hook.text
 
         # 4. GET reflects COMPLETED
-        fetched = harness.client.get(
-            f"/api/v1/payments/{payment_id}", headers=harness.auth()
-        )
+        fetched = harness.client.get(f"/api/v1/payments/{payment_id}", headers=harness.auth())
         assert fetched.status_code == 200
         assert fetched.json()["status"] == PaymentStatus.COMPLETED.value
 
@@ -453,9 +438,7 @@ class TestWebhooks:
                 status=PaymentStatus.PENDING,
             )
         )
-        webhook = harness.provider.emit_webhook(
-            create.provider_payment_id, timestamp=_now_iso()
-        )
+        webhook = harness.provider.emit_webhook(create.provider_payment_id, timestamp=_now_iso())
         response = harness.client.post(
             "/api/v1/webhooks/mock",
             json={
@@ -468,9 +451,7 @@ class TestWebhooks:
         )
         assert response.status_code == 200, "a provider is ACKed, not 4xx'd"
         assert response.json()["status"] == "REJECTED"
-        assert (
-            harness.store.payments[payment.payment_id].status == PaymentStatus.PENDING
-        )
+        assert harness.store.payments[payment.payment_id].status == PaymentStatus.PENDING
 
     def test_a_duplicate_delivery_is_reported_as_duplicate(self, harness):
         create = harness.seed_provider_payment()
@@ -556,9 +537,7 @@ class TestReconciliationEndpoint:
         body = response.json()
         assert body["scanned"] == 1
         assert body["repaired"] == 1
-        assert (
-            harness.store.payments[stuck.payment_id].status == PaymentStatus.COMPLETED
-        )
+        assert harness.store.payments[stuck.payment_id].status == PaymentStatus.COMPLETED
 
 
 # ===========================================================================
@@ -577,9 +556,7 @@ class TestConfiguration:
         )
         offenders: list[str] = []
         for path in root.rglob("*.py"):
-            for number, line in enumerate(
-                path.read_text(encoding="utf-8").splitlines(), start=1
-            ):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
                 stripped = line.strip()
                 if stripped.startswith("#"):
                     continue

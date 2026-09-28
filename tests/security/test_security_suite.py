@@ -9,6 +9,7 @@ Driven against the **FastAPI gateway over HTTP**, because that is the attack
 surface; the equivalent Django coverage lives in `django_gateway/tests` and the
 cross-framework suite proves the two refuse identically.
 """
+
 from __future__ import annotations
 
 import json
@@ -63,9 +64,7 @@ class TestInsecureDirectObjectReference:
         theirs = harness.client.get(
             f"/api/v1/payments/{foreign.payment_id}", headers=harness.auth()
         )
-        nonexistent = harness.client.get(
-            f"/api/v1/payments/{uuid4()}", headers=harness.auth()
-        )
+        nonexistent = harness.client.get(f"/api/v1/payments/{uuid4()}", headers=harness.auth())
         assert theirs.status_code == nonexistent.status_code == 404
         # The codes differ only in that one is the tenancy path; neither confirms
         # existence, and neither mentions a tenant.
@@ -152,11 +151,7 @@ class TestPrivilegeEscalation:
         header, payload, signature = token.split(".")
         claims = json.loads(base64.urlsafe_b64decode(payload + "=="))
         claims["roles"] = ["SUPER_ADMIN"]
-        forged_payload = (
-            base64.urlsafe_b64encode(json.dumps(claims).encode())
-            .rstrip(b"=")
-            .decode()
-        )
+        forged_payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
         response = harness.client.get(
             f"/api/v1/payments/{uuid4()}",
             headers={"Authorization": f"Bearer {header}.{forged_payload}.{signature}"},
@@ -244,12 +239,8 @@ class TestTokenHandling:
     def test_a_token_from_another_issuer_is_refused(self, harness):
         from payment_core.security.auth import JwtService
 
-        rogue = JwtService(
-            keys={"test": b"y" * 48}, active_key_id="test", issuer="attacker"
-        )
-        token, _ = rogue.issue(
-            subject="u1", tenant_id=harness.tenant_id, roles={Role.SUPER_ADMIN}
-        )
+        rogue = JwtService(keys={"test": b"y" * 48}, active_key_id="test", issuer="attacker")
+        token, _ = rogue.issue(subject="u1", tenant_id=harness.tenant_id, roles={Role.SUPER_ADMIN})
         response = harness.client.get(
             f"/api/v1/payments/{uuid4()}",
             headers={"Authorization": f"Bearer {token}"},
@@ -271,9 +262,7 @@ class TestTokenHandling:
             {"Authorization": f"Bearer {expired}"},
             {"Authorization": "Bearer a.b.c"},
         ):
-            response = harness.client.get(
-                f"/api/v1/payments/{uuid4()}", headers=header
-            )
+            response = harness.client.get(f"/api/v1/payments/{uuid4()}", headers=header)
             assert response.status_code == 401
             body = response.json()
             bodies.add((body["code"], body["message"]))
@@ -368,9 +357,7 @@ class TestWebhookSecurity:
         after = harness.store.payments[payment.payment_id]
 
         for _ in range(3):
-            replay = harness.client.post(
-                "/api/v1/webhooks/mock", json=body, headers=headers
-            )
+            replay = harness.client.post("/api/v1/webhooks/mock", json=body, headers=headers)
             assert replay.json()["status"] == "DUPLICATE_IGNORED"
         assert harness.store.payments[payment.payment_id].updated_at == after.updated_at
 
@@ -399,9 +386,7 @@ class TestDuplicateRequests:
         }
         ids = set()
         for _ in range(5):
-            response = harness.client.post(
-                "/api/v1/payments", json=body, headers=harness.auth()
-            )
+            response = harness.client.post("/api/v1/payments", json=body, headers=harness.auth())
             assert response.status_code in (200, 201)
             ids.add(response.json()["payment_id"])
         assert len(ids) == 1
@@ -416,9 +401,7 @@ class TestDuplicateRequests:
         }
         ids = set()
         for _ in range(4):
-            response = harness.client.post(
-                "/api/v1/refunds", json=body, headers=harness.auth()
-            )
+            response = harness.client.post("/api/v1/refunds", json=body, headers=harness.auth())
             ids.add(response.json()["refund_id"])
         assert len(ids) == 1
         assert len(harness.store.refunds) == 1
@@ -438,9 +421,7 @@ class TestInjectionAndMalformedInput:
 
     def test_sql_injection_in_a_path_parameter_is_rejected_as_invalid(self, harness):
         for payload in self.SQL_PAYLOADS:
-            response = harness.client.get(
-                f"/api/v1/payments/{payload}", headers=harness.auth()
-            )
+            response = harness.client.get(f"/api/v1/payments/{payload}", headers=harness.auth())
             # Rejected as a malformed UUID long before any query is built.
             assert response.status_code in (404, 422), payload
             assert "syntax" not in response.text.lower()
@@ -485,9 +466,7 @@ class TestInjectionAndMalformedInput:
         assert "traceback" not in response.text.lower()
 
     def test_an_empty_body_is_rejected(self, harness):
-        response = harness.client.post(
-            "/api/v1/payments", json={}, headers=harness.auth()
-        )
+        response = harness.client.post("/api/v1/payments", json={}, headers=harness.auth())
         assert response.status_code == 422
 
     def test_unexpected_fields_are_rejected_not_ignored(self, harness):
@@ -589,9 +568,7 @@ class TestRateLimiting:
 
         app.state.provider = MockProvider()
         with TestClient(app, raise_server_exceptions=False) as client:
-            statuses = [
-                client.get(f"/api/v1/payments/{uuid4()}").status_code for _ in range(8)
-            ]
+            statuses = [client.get(f"/api/v1/payments/{uuid4()}").status_code for _ in range(8)]
         # Unauthenticated, so 401 until the limiter — which sits inside auth — trips.
         assert 429 in statuses, statuses
 
@@ -618,9 +595,7 @@ class TestSecretLeakage:
             ("POST", "/api/v1/reconciliation", {}),
         )
         for method, path, body in probes:
-            response = harness.client.request(
-                method, path, json=body, headers=harness.auth()
-            )
+            response = harness.client.request(method, path, json=body, headers=harness.auth())
             text = response.text.lower()
             for leak in ("traceback", 'file "', "site-packages", "sqlalchemy", "psycopg"):
                 assert leak not in text, (path, leak)
@@ -651,9 +626,7 @@ class TestTransportHardening:
 
         for field in Settings.model_fields:
             assert "verify" not in field.lower() or "tls" not in field.lower()
-        source = open(
-            "fastapi_gateway/app/infrastructure/http/client.py", encoding="utf-8"
-        ).read()
+        source = open("fastapi_gateway/app/infrastructure/http/client.py", encoding="utf-8").read()
         assert "verify=True" in source
         assert "verify=False" not in source
 

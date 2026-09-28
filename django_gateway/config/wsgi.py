@@ -1,4 +1,5 @@
 """WSGI config for the Django gateway (Task 09)."""
+
 import os
 
 from django.core.wsgi import get_wsgi_application

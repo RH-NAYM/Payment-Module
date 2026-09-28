@@ -18,6 +18,7 @@ string. Two exemptions are recognised and narrow:
 Run: ``python scripts/check_dependency_rules.py``
 Exit code 1 and a per-violation report if the core has been contaminated.
 """
+
 from __future__ import annotations
 
 import ast

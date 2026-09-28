@@ -5,6 +5,7 @@ that mirrors ``alembic.ini`` is used. A fresh :class:`Session` per operation
 and a PEP 249 ``raw_connection`` factory are both exposed so the repositories
 and the ``PostgresIdempotencyService`` can share one database.
 """
+
 from __future__ import annotations
 
 import os

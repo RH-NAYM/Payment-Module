@@ -19,22 +19,23 @@ Seven roles, granular permissions, and one enforcement helper both gateways call
   the enforcement path is the raising one).
 * Framework-free: stdlib only.
 """
+
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Iterable
+from dataclasses import dataclass
 from enum import Enum
-from typing import Iterable
 from uuid import UUID
 
 __all__ = [
-    "Role",
-    "Permission",
     "ROLE_PERMISSIONS",
     "Actor",
+    "Permission",
     "PermissionDeniedError",
+    "Role",
     "has_permission",
-    "require_permission",
     "permissions_for",
+    "require_permission",
 ]
 
 
@@ -164,7 +165,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     ),
 }
 
-assert set(ROLE_PERMISSIONS) == set(Role), (
+assert set(ROLE_PERMISSIONS) == set(Role), (  # noqa: S101
     "every Role must have an explicit permission set — a role with no entry "
     "would be a silent deny-all or, worse, invite a wildcard fallback"
 )
@@ -179,7 +180,7 @@ class PermissionDeniedError(Exception):
 
     as_http_status = 403
 
-    def __init__(self, actor: "Actor", permission: Permission) -> None:
+    def __init__(self, actor: Actor, permission: Permission) -> None:
         self.actor = actor
         self.permission = permission
         roles = ", ".join(sorted(role.value for role in actor.roles)) or "<none>"

@@ -39,10 +39,11 @@ specification:
 See ``docs/09_PROVIDER_INTEGRATION.md`` for the full list of what must be filled
 in, and ``docs/03_PROVIDER_ABSTRACTION.md`` for the adapter contract.
 """
+
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Mapping
 
 from payment_core.domain import Payment
 from payment_core.money import Money
@@ -55,13 +56,17 @@ from payment_core.providers.config import (
 )
 from payment_core.services.retry_engine import RetryPolicy
 
-__all__ = ["UpayProvider", "UpayProviderConfig", "UpayProviderCreateRequest", "Upay"]
+__all__ = ["Upay", "UpayProvider", "UpayProviderConfig", "UpayProviderCreateRequest"]
 
 _TODO = "TODO(REQUIRES OFFICIAL PROVIDER DOCUMENTATION)"
 
 #: Credential names a real integration will need. Values always come from the
 #: environment or a secret store — never from source.
-CREDENTIAL_NAMES: tuple[str, ...] = ("merchant_id", "api_key", "api_secret",)
+CREDENTIAL_NAMES: tuple[str, ...] = (
+    "merchant_id",
+    "api_key",
+    "api_secret",
+)
 
 
 def UpayProviderConfig(**overrides: object) -> ProviderConfig:
@@ -73,7 +78,11 @@ def UpayProviderConfig(**overrides: object) -> ProviderConfig:
     """
     config = config_from_env(
         "upay",
-        required_credentials=("merchant_id", "api_key", "api_secret",),
+        required_credentials=(
+            "merchant_id",
+            "api_key",
+            "api_secret",
+        ),
         credential_names=CREDENTIAL_NAMES,
         # A mobile-wallet authorization can wait on the payer entering a PIN in
         # their wallet app, so the read timeout is longer than a card call's —
@@ -121,18 +130,18 @@ class UpayProvider(BasePaymentProvider):
 
     SUPPORTED_CAPABILITIES: frozenset[Capability] = frozenset(
         {
-        Capability.AUTHENTICATE,
-        Capability.CREATE_PAYMENT,
-        Capability.INITIATE_CHECKOUT,
-        Capability.GET_PAYMENT,
-        Capability.VERIFY_PAYMENT,
-        Capability.CAPTURE,
-        Capability.CANCEL,
-        Capability.REFUND,
-        Capability.GET_REFUND,
-        Capability.WEBHOOK_VERIFICATION,
-        Capability.WEBHOOK_PARSING,
-        Capability.RECONCILIATION,
+            Capability.AUTHENTICATE,
+            Capability.CREATE_PAYMENT,
+            Capability.INITIATE_CHECKOUT,
+            Capability.GET_PAYMENT,
+            Capability.VERIFY_PAYMENT,
+            Capability.CAPTURE,
+            Capability.CANCEL,
+            Capability.REFUND,
+            Capability.GET_REFUND,
+            Capability.WEBHOOK_VERIFICATION,
+            Capability.WEBHOOK_PARSING,
+            Capability.RECONCILIATION,
         }
     )
 
@@ -159,10 +168,6 @@ class UpayProvider(BasePaymentProvider):
     # ------------------------------------------------------------------
     # AUTHENTICATE
     # ------------------------------------------------------------------
-    def ensure_configured(self) -> None:
-        """Validate configuration. The first thing a real implementation calls."""
-        self.config.validate()
-
     def authenticate(self, credentials: object) -> None:
         """TODO(REQUIRES OFFICIAL PROVIDER DOCUMENTATION)
 
@@ -293,16 +298,12 @@ class UpayProvider(BasePaymentProvider):
         Unknown: the refund status query and its status vocabulary.
         """
         self.require_supported(Capability.GET_REFUND)
-        raise NotImplementedError(
-            f"{_TODO}: Upay (UCB Fintech) refund status query endpoint."
-        )
+        raise NotImplementedError(f"{_TODO}: Upay (UCB Fintech) refund status query endpoint.")
 
     # ------------------------------------------------------------------
     # WEBHOOKS
     # ------------------------------------------------------------------
-    def verify_webhook(
-        self, *, payload: object, signature: str, timestamp: str
-    ) -> bool:
+    def verify_webhook(self, *, payload: object, signature: str, timestamp: str) -> bool:
         """TODO(REQUIRES OFFICIAL PROVIDER DOCUMENTATION)
 
         Unknown, and unguessable: the signature algorithm, the canonical string it

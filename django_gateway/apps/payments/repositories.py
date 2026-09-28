@@ -8,22 +8,15 @@ block supplied by :class:`django_gateway.apps.unit_of_work.DjangoUnitOfWork`).
 Row locking uses Django's ``select_for_update()`` (``SELECT ... FOR UPDATE``)
 so the Section 32 flow serializes concurrent transitions.
 """
+
 from __future__ import annotations
 
 from uuid import UUID
 
-from django.db import transaction
 from django.db.models.functions import Coalesce
-
-from payment_core.domain.payment import Payment
-from payment_core.domain.refund import Refund
-from payment_core.domain.transaction import Transaction
-from payment_core.services.refund_service import RefundNotFoundError
-from payment_core.services.repository_workflows import PaymentNotFoundError
 
 from django_gateway.apps.payments.models import Payment as OrmPayment
 from django_gateway.apps.payments.models import Refund as OrmRefund
-from django_gateway.apps.payments.models import Transaction as OrmTransaction
 from django_gateway.apps.repository_mappers import (
     orm_to_payment,
     orm_to_refund,
@@ -32,6 +25,11 @@ from django_gateway.apps.repository_mappers import (
     refund_to_orm,
     transaction_to_orm,
 )
+from payment_core.domain.payment import Payment
+from payment_core.domain.refund import Refund
+from payment_core.domain.transaction import Transaction
+from payment_core.services.refund_service import RefundNotFoundError
+from payment_core.services.repository_workflows import PaymentNotFoundError
 
 
 class DjangoPaymentRepository:
@@ -40,17 +38,10 @@ class DjangoPaymentRepository:
         return orm_to_payment(row) if row is not None else None
 
     def get_for_update(self, txn, payment_id: UUID) -> Payment | None:
-        row = (
-            OrmPayment.objects.using(txn)
-            .select_for_update()
-            .filter(id=payment_id)
-            .first()
-        )
+        row = OrmPayment.objects.using(txn).select_for_update().filter(id=payment_id).first()
         return orm_to_payment(row) if row is not None else None
 
-    def get_by_idempotency_key(
-        self, txn, tenant_id: UUID, idempotency_key: str
-    ) -> Payment | None:
+    def get_by_idempotency_key(self, txn, tenant_id: UUID, idempotency_key: str) -> Payment | None:
         row = (
             OrmPayment.objects.using(txn)
             .filter(tenant_id=tenant_id, idempotency_key=idempotency_key)
@@ -58,14 +49,8 @@ class DjangoPaymentRepository:
         )
         return orm_to_payment(row) if row is not None else None
 
-    def get_by_provider_payment_id(
-        self, txn, provider_payment_id: str
-    ) -> Payment | None:
-        row = (
-            OrmPayment.objects.using(txn)
-            .filter(provider_payment_id=provider_payment_id)
-            .first()
-        )
+    def get_by_provider_payment_id(self, txn, provider_payment_id: str) -> Payment | None:
+        row = OrmPayment.objects.using(txn).filter(provider_payment_id=provider_payment_id).first()
         return orm_to_payment(row) if row is not None else None
 
     def create(self, txn, payment: Payment) -> Payment:
@@ -86,9 +71,7 @@ class DjangoPaymentRepository:
         if row is None:
             raise PaymentNotFoundError(payment.payment_id)
         row.status = payment.status.value
-        row.previous_status = (
-            payment.previous_status.value if payment.previous_status else None
-        )
+        row.previous_status = payment.previous_status.value if payment.previous_status else None
         row.provider_payment_id = payment.provider_payment_id
         row.idempotency_key = payment.idempotency_key
         row.updated_at = payment.updated_at
@@ -103,7 +86,6 @@ class DjangoPaymentRepository:
             ],
         )
         return orm_to_payment(row)
-
 
     def find_stale(
         self,
@@ -173,9 +155,7 @@ class DjangoRefundRepository:
         rows = OrmRefund.objects.using(txn).filter(payment_id=payment_id)
         return [orm_to_refund(row) for row in rows]
 
-    def get_by_idempotency_key(
-        self, txn, tenant_id: UUID, idempotency_key: str
-    ) -> Refund | None:
+    def get_by_idempotency_key(self, txn, tenant_id: UUID, idempotency_key: str) -> Refund | None:
         row = (
             OrmRefund.objects.using(txn)
             .filter(tenant_id=tenant_id, idempotency_key=idempotency_key)

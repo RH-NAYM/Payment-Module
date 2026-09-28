@@ -17,14 +17,14 @@ from __future__ import annotations
 
 import pytest
 
-from payment_core.services.idempotent_operations import IdempotentOperation
 from payment_core.services.idempotency import IdempotencyResult, IdempotencyService
+from payment_core.services.idempotent_operations import IdempotentOperation
 
 
 class _InMemoryIdempotencyRecord:
     """A minimal record the fake backend stores for one (key, operation)."""
 
-    __slots__ = ("state", "result_ref")
+    __slots__ = ("result_ref", "state")
 
     def __init__(self, state: str, result_ref: str | None = None) -> None:
         self.state = state  # one of "in_flight" | "completed"
@@ -86,9 +86,7 @@ class InMemoryIdempotencyService(IdempotencyService):
         record_key = (key, operation)
         rec = self._store.get(record_key)
         if rec is None:
-            raise KeyError(
-                "No idempotency record exists; call check_or_create first."
-            )
+            raise KeyError("No idempotency record exists; call check_or_create first.")
         if rec.state == "completed":
             raise ValueError("Idempotency record is already completed.")
         rec.state = "completed"
@@ -180,19 +178,19 @@ def test_full_lifecycle_new_then_in_flight_then_completed() -> None:
     op = IdempotentOperation.REFUND
 
     # 1. first sight -> new
-    assert svc.check_or_create(
-        key=key, scope="refunds", request_fingerprint="fp-1", operation=op
-    ).kind == "new"
+    assert (
+        svc.check_or_create(key=key, scope="refunds", request_fingerprint="fp-1", operation=op).kind
+        == "new"
+    )
     # 2. second concurrent request while first is still running -> in_flight
-    assert svc.check_or_create(
-        key=key, scope="refunds", request_fingerprint="fp-1", operation=op
-    ).kind == "in_flight"
+    assert (
+        svc.check_or_create(key=key, scope="refunds", request_fingerprint="fp-1", operation=op).kind
+        == "in_flight"
+    )
     # 3. first request completes with a real result_ref
     svc.complete(key=key, operation=op, result_ref="refund-42")
     # 4. third request after completion -> completed with the stored result
-    final = svc.check_or_create(
-        key=key, scope="refunds", request_fingerprint="fp-1", operation=op
-    )
+    final = svc.check_or_create(key=key, scope="refunds", request_fingerprint="fp-1", operation=op)
     assert final.kind == "completed"
     assert final.result_ref == "refund-42"
 
@@ -227,10 +225,7 @@ def test_interface_never_bypasses_an_operation() -> None:
         svc.check_or_create(key="k", scope="s", request_fingerprint="f")  # type: ignore[call-arg]
 
     # The six-member enum is the exhaustive, closed set of operations.
-    assert {
-        op.value
-        for op in IdempotentOperation
-    } == {
+    assert {op.value for op in IdempotentOperation} == {
         "create_payment",
         "initiate_checkout",
         "capture",
@@ -280,9 +275,15 @@ def test_result_kinds_are_exactly_three() -> None:
     key = "kinds"
     op = IdempotentOperation.WEBHOOK_PROCESSING
 
-    kinds.add(svc.check_or_create(key=key, scope="webhooks", request_fingerprint="f", operation=op).kind)
-    kinds.add(svc.check_or_create(key=key, scope="webhooks", request_fingerprint="f", operation=op).kind)
+    kinds.add(
+        svc.check_or_create(key=key, scope="webhooks", request_fingerprint="f", operation=op).kind
+    )
+    kinds.add(
+        svc.check_or_create(key=key, scope="webhooks", request_fingerprint="f", operation=op).kind
+    )
     svc.complete(key=key, operation=op, result_ref="evt-1")
-    kinds.add(svc.check_or_create(key=key, scope="webhooks", request_fingerprint="f", operation=op).kind)
+    kinds.add(
+        svc.check_or_create(key=key, scope="webhooks", request_fingerprint="f", operation=op).kind
+    )
 
     assert kinds == {"new", "in_flight", "completed"}

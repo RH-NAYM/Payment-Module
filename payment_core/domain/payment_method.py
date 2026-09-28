@@ -35,9 +35,7 @@ class PaymentMethod:
             raise TypeError("PaymentMethod.method_id must be a UUID")
         if self.type == PaymentMethodType.CARD:
             if self.pan_last4 is None and self.token is None:
-                raise ValueError(
-                    "Card method must carry pan_last4 (4 digits) or a token"
-                )
+                raise ValueError("Card method must carry pan_last4 (4 digits) or a token")
             if self.pan_last4 is not None and (
                 len(self.pan_last4) != 4 or not self.pan_last4.isdigit()
             ):

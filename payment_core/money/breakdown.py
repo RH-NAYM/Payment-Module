@@ -86,7 +86,7 @@ class MoneyBreakdown:
 
     # -- NOT IMPLEMENTED — fee-derivation extension point ---------------------
     @classmethod
-    def compute_for(cls, gross: Money, **_: object) -> "MoneyBreakdown":
+    def compute_for(cls, gross: Money, **_: object) -> MoneyBreakdown:
         """Derive a full breakdown from a gross amount (INTENTIONALLY STUBBED).
 
         .. warning::

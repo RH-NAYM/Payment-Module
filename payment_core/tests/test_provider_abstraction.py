@@ -1,5 +1,9 @@
 """Unit tests for the Provider Abstraction Layer."""
 
+import contextlib
+
+import pytest
+
 from payment_core.ports import Capability, NotSupportedError, require_supported
 from payment_core.providers.base import BasePaymentProvider
 from payment_core.providers.registry import ProviderRegistry
@@ -37,13 +41,10 @@ def test_registry_list():
 def test_registry_unknown_provider():
     """Test ProviderRegistry.get() raises UnknownProviderError for unregistered name."""
     from payment_core.providers.registry import UnknownProviderError
+
     registry = ProviderRegistry()
-    try:
+    with pytest.raises(UnknownProviderError):
         registry.get("nonexistent")
-        assert False, "Should have raised UnknownProviderError"
-    except Exception as e:
-        from payment_core.providers.registry import UnknownProviderError
-        assert isinstance(e, UnknownProviderError)
 
 
 def test_supports_returns_true_for_supported():
@@ -63,11 +64,8 @@ def test_supports_returns_false_for_unsupported():
 def test_require_supported_raises_for_unsupported():
     """Test that require_supported raises NotSupportedError for unsupported capability."""
     provider = DummyProvider()
-    try:
+    with pytest.raises(NotSupportedError):
         require_supported(provider, Capability.AUTHENTICATE)
-        assert False, "Should have raised NotSupportedError"
-    except NotSupportedError:
-        pass
 
 
 def test_require_supported_passes_for_supported():
@@ -82,18 +80,12 @@ def test_unsupported_capability_method_raises():
     provider = DummyProvider()
 
     # AUTHENTICATE is not supported by DummyProvider
-    try:
+    with pytest.raises(NotSupportedError):
         provider.authenticate(credentials={})
-        assert False, "Should have raised NotSupportedError"
-    except NotSupportedError:
-        pass
 
     # VERIFY_PAYMENT is not supported by DummyProvider
-    try:
+    with pytest.raises(NotSupportedError):
         provider.verify_payment(provider_payment_id="txn_123")
-        assert False, "Should have raised NotSupportedError"
-    except NotSupportedError:
-        pass
 
 
 def test_supported_capability_method_works():
@@ -104,13 +96,11 @@ def test_supported_capability_method_works():
     # The base class _guard will call _must_override since the method is not overridden,
     # but DummyProvider declares it as supported. To test properly, we should either
     # override the method or expect NotImplementedError. Here we just verify no NotSupportedError.
-    try:
+    # NotImplementedError is acceptable: the capability is declared supported but the
+    # dummy does not override the method. NotSupportedError would be wrong, so it must
+    # propagate as a failure rather than be swallowed.
+    with contextlib.suppress(NotImplementedError):
         provider.create_payment(request={})
-    except NotSupportedError:
-        assert False, "CREATE_PAYMENT should not raise NotSupportedError for DummyProvider"
-    except NotImplementedError:
-        # This is also acceptable - the method is declared supported but not overridden
-        pass
 
 
 def test_provider_name_attribute():
@@ -130,6 +120,7 @@ def test_base_provider_supports_method_signature():
 
 def test_empty_supported_capabilities():
     """Test provider with no supported capabilities."""
+
     class EmptyProvider(BasePaymentProvider):
         NAME = "empty"
         SUPPORTED_CAPABILITIES = frozenset()
@@ -139,8 +130,5 @@ def test_empty_supported_capabilities():
     assert provider.supports(Capability.CREATE_PAYMENT) is False
     assert provider.supports(Capability.AUTHENTICATE) is False
     # All method calls should raise NotSupportedError
-    try:
+    with pytest.raises(NotSupportedError):
         provider.create_payment(request={})
-        assert False, "Should have raised NotSupportedError"
-    except NotSupportedError:
-        pass

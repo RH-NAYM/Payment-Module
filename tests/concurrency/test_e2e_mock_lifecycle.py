@@ -10,6 +10,7 @@ provider init (MockProvider) -> transition INITIATED -> provider settles
 (SUCCESS) -> transition COMPLETED. Persisted state and the audit trail are
 verified straight from the database.
 """
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -84,7 +85,9 @@ def test_payment_created_to_completed_end_to_end(db):
     # 3. The provider settles synchronously (SUCCESS mode).
     create = provider.create_payment(
         MockCreatePaymentRequest(
-            amount=AMOUNT, merchant_id=db.tenant_id, idempotency_key=key,
+            amount=AMOUNT,
+            merchant_id=db.tenant_id,
+            idempotency_key=key,
             mode=SimulationMode.SUCCESS,
         )
     )

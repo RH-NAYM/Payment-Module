@@ -9,14 +9,19 @@ Everything here is overridable via ``app.dependency_overrides``, which is how th
 integration tests substitute the in-memory Unit of Work and the Task 11 mock
 provider without a database.
 """
+
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Annotated, Callable
+from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Request
 
+from fastapi_gateway.app.core.settings import Settings, get_settings
+from fastapi_gateway.app.repositories.orders import SqlAlchemyOrderRepository
+from fastapi_gateway.app.repositories.unit_of_work import SqlAlchemyUnitOfWork
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.security.auth import (
     ApiKeyStore,
@@ -27,13 +32,13 @@ from payment_core.security.auth import (
 )
 from payment_core.security.rate_limit import (
     Dimension,
-    RequestIdentity,
     EndpointCategory,
     InMemoryRateLimiterBackend,
     RateLimitBackend,
     RateLimitConfig,
     RateLimiter,
     RateLimitRule,
+    RequestIdentity,
 )
 from payment_core.security.rbac import Actor
 from payment_core.security.tenancy import (
@@ -43,35 +48,30 @@ from payment_core.security.tenancy import (
 )
 from payment_core.services.reconciliation import ReconciliationConfig
 from payment_core.services.refund_service import RefundService
+from payment_core.services.replay_protection import ReplayProtection
 from payment_core.services.retry_engine import RetryEngine, RetryPolicy
 from payment_core.services.webhook_pipeline import WebhookPipeline
-from payment_core.services.replay_protection import ReplayProtection
-from payment_core.services.postgres_idempotency import PostgresIdempotencyService
-
-from fastapi_gateway.app.core.settings import Settings, get_settings
-from fastapi_gateway.app.repositories.orders import SqlAlchemyOrderRepository
-from fastapi_gateway.app.repositories.unit_of_work import SqlAlchemyUnitOfWork
 
 __all__ = [
+    "ActorDep",
     "SettingsDep",
-    "get_uow_factory",
-    "get_provider",
-    "get_order_repository",
-    "get_jwt_service",
-    "get_api_key_store",
-    "get_hmac_authenticator",
-    "get_rate_limiter",
-    "get_retry_policy",
+    "TenantDep",
     "current_actor",
     "current_tenant_context",
-    "get_scoped_uow_factory",
-    "get_refund_service",
-    "get_webhook_pipeline",
-    "get_reconciliation_config",
-    "require",
     "enforce_tenant_rate_limit",
-    "ActorDep",
-    "TenantDep",
+    "get_api_key_store",
+    "get_hmac_authenticator",
+    "get_jwt_service",
+    "get_order_repository",
+    "get_provider",
+    "get_rate_limiter",
+    "get_reconciliation_config",
+    "get_refund_service",
+    "get_retry_policy",
+    "get_scoped_uow_factory",
+    "get_uow_factory",
+    "get_webhook_pipeline",
+    "require",
 ]
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -301,9 +301,7 @@ def get_refund_service(
     scoped: Annotated[Callable[[], UnitOfWork], Depends(get_scoped_uow_factory)],
     idempotency: Annotated[object, Depends(get_idempotency_service)],
 ) -> RefundService:
-    return RefundService(
-        uow_factory=scoped, provider=provider, idempotency=idempotency
-    )
+    return RefundService(uow_factory=scoped, provider=provider, idempotency=idempotency)
 
 
 def get_webhook_pipeline(

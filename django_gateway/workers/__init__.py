@@ -25,23 +25,24 @@ Celery is an optional import: the task functions are plain callables, so this
 module (and its tests) work without a broker. ``@shared_task`` is applied only when
 Celery is installed.
 """
+
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 from uuid import UUID
-
-from payment_core.services.reconciliation import run_reconciliation_batch
 
 from django_gateway.apps import services
 from django_gateway.config.gateway_settings import get_gateway_settings
+from payment_core.services.reconciliation import run_reconciliation_batch
 
 __all__ = [
+    "CELERY_BEAT_SCHEDULE",
+    "celery_app",
+    "handle_dead_letter",
     "process_webhook_event",
     "reconcile",
-    "handle_dead_letter",
-    "celery_app",
-    "CELERY_BEAT_SCHEDULE",
 ]
 
 logger = logging.getLogger(__name__)
@@ -73,9 +74,7 @@ def _shared_task(**options: Any) -> Callable[[Callable], Callable]:
 
 
 @_shared_task(name="payments.process_webhook_event")
-def process_webhook_event(
-    *, request: Any, event: Any, parsed: Any, attempt: int = 1
-) -> str:
+def process_webhook_event(*, request: Any, event: Any, parsed: Any, attempt: int = 1) -> str:
     """Finish processing a queued webhook (Task 12 stages 8-11).
 
     The request handler already verified the signature and the timestamp, ran the

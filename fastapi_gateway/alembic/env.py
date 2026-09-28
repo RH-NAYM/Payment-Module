@@ -6,16 +6,16 @@ import os
 import sys
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config, pool
 from alembic import context
+from sqlalchemy import engine_from_config, pool
 
 # Make the repo root importable regardless of which cwd Alembic was started in.
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from fastapi_gateway.app.infrastructure.db.base import Base
 import fastapi_gateway.app.infrastructure.db.models  # noqa: F401  (register all tables)
+from fastapi_gateway.app.infrastructure.db.base import Base
 
 config = context.config
 if config.config_file_name is not None:

@@ -10,29 +10,15 @@ Row locking: ``PaymentRepository.get_for_update`` issues ``SELECT ... FOR
 UPDATE`` so the Section 32 flow (lock → validate → apply → audit → commit)
 serializes concurrent transitions.
 """
+
 from __future__ import annotations
 
+from datetime import UTC
 from uuid import UUID
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from payment_core.domain.audit_event import AuditEvent
-from payment_core.domain.enums import WebhookEventStatus
-from payment_core.domain.idempotency_record import IdempotencyRecord
-from payment_core.domain.payment import Payment
-from payment_core.domain.reconciliation_record import ReconciliationRecord
-from payment_core.domain.refund import Refund
-from payment_core.domain.transaction import Transaction
-from payment_core.domain.webhook_event import WebhookEvent
-from payment_core.exceptions import IdempotencyConflictError
-from payment_core.services.idempotent_operations import IdempotentOperation
-from payment_core.services.refund_service import RefundNotFoundError
-from payment_core.services.repository_workflows import PaymentNotFoundError
-
-from fastapi_gateway.app.infrastructure.db.models import (
-    AuditEvent as OrmAuditEvent,
-)
 from fastapi_gateway.app.infrastructure.db.models import (
     IdempotencyRecord as OrmIdempotencyRecord,
 )
@@ -41,7 +27,6 @@ from fastapi_gateway.app.infrastructure.db.models import (
     ReconciliationRecord as OrmReconciliationRecord,
 )
 from fastapi_gateway.app.infrastructure.db.models import Refund as OrmRefund
-from fastapi_gateway.app.infrastructure.db.models import Transaction as OrmTransaction
 from fastapi_gateway.app.infrastructure.db.models import WebhookEvent as OrmWebhookEvent
 from fastapi_gateway.app.repositories.mappers import (
     audit_to_orm,
@@ -58,6 +43,18 @@ from fastapi_gateway.app.repositories.mappers import (
     transaction_to_orm,
     webhook_to_orm,
 )
+from payment_core.domain.audit_event import AuditEvent
+from payment_core.domain.enums import WebhookEventStatus
+from payment_core.domain.idempotency_record import IdempotencyRecord
+from payment_core.domain.payment import Payment
+from payment_core.domain.reconciliation_record import ReconciliationRecord
+from payment_core.domain.refund import Refund
+from payment_core.domain.transaction import Transaction
+from payment_core.domain.webhook_event import WebhookEvent
+from payment_core.exceptions import IdempotencyConflictError
+from payment_core.services.idempotent_operations import IdempotentOperation
+from payment_core.services.refund_service import RefundNotFoundError
+from payment_core.services.repository_workflows import PaymentNotFoundError
 
 
 class SqlAlchemyPaymentRepository:
@@ -70,9 +67,7 @@ class SqlAlchemyPaymentRepository:
         row = txn.scalars(stmt).first()
         return orm_to_payment(row) if row is not None else None
 
-    def get_by_idempotency_key(
-        self, txn, tenant_id: UUID, idempotency_key: str
-    ) -> Payment | None:
+    def get_by_idempotency_key(self, txn, tenant_id: UUID, idempotency_key: str) -> Payment | None:
         stmt = select(OrmPayment).where(
             OrmPayment.tenant_id == tenant_id,
             OrmPayment.idempotency_key == idempotency_key,
@@ -80,12 +75,8 @@ class SqlAlchemyPaymentRepository:
         row = txn.scalars(stmt).first()
         return orm_to_payment(row) if row is not None else None
 
-    def get_by_provider_payment_id(
-        self, txn, provider_payment_id: str
-    ) -> Payment | None:
-        stmt = select(OrmPayment).where(
-            OrmPayment.provider_payment_id == provider_payment_id
-        )
+    def get_by_provider_payment_id(self, txn, provider_payment_id: str) -> Payment | None:
+        stmt = select(OrmPayment).where(OrmPayment.provider_payment_id == provider_payment_id)
         row = txn.scalars(stmt).first()
         return orm_to_payment(row) if row is not None else None
 
@@ -108,9 +99,7 @@ class SqlAlchemyPaymentRepository:
         if row is None:
             raise PaymentNotFoundError(payment.payment_id)
         row.status = payment.status.value
-        row.previous_status = (
-            payment.previous_status.value if payment.previous_status else None
-        )
+        row.previous_status = payment.previous_status.value if payment.previous_status else None
         row.provider_payment_id = payment.provider_payment_id
         row.idempotency_key = payment.idempotency_key
         row.updated_at = payment.updated_at
@@ -189,9 +178,7 @@ class SqlAlchemyRefundRepository:
         stmt = select(OrmRefund).where(OrmRefund.payment_id == payment_id)
         return [orm_to_refund(row) for row in txn.scalars(stmt).all()]
 
-    def get_by_idempotency_key(
-        self, txn, tenant_id: UUID, idempotency_key: str
-    ) -> Refund | None:
+    def get_by_idempotency_key(self, txn, tenant_id: UUID, idempotency_key: str) -> Refund | None:
         stmt = select(OrmRefund).where(
             OrmRefund.tenant_id == tenant_id,
             OrmRefund.idempotency_key == idempotency_key,
@@ -240,7 +227,7 @@ class SqlAlchemyIdempotencyRepository:
         operation: IdempotentOperation,
         result_ref: str,
     ) -> None:
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         txn.execute(
             update(OrmIdempotencyRecord)
@@ -253,7 +240,7 @@ class SqlAlchemyIdempotencyRepository:
                 state="COMPLETED",
                 result_ref=result_ref,
                 entity_id=UUID(result_ref),
-                completed_at=datetime.now(timezone.utc),
+                completed_at=datetime.now(UTC),
             )
         )
         txn.flush()
@@ -266,12 +253,8 @@ class SqlAlchemyWebhookEventRepository:
         txn.flush()
         return orm_to_webhook(row)
 
-    def get_by_provider_event_id(
-        self, txn, provider_event_id: str
-    ) -> WebhookEvent | None:
-        stmt = select(OrmWebhookEvent).where(
-            OrmWebhookEvent.provider_event_id == provider_event_id
-        )
+    def get_by_provider_event_id(self, txn, provider_event_id: str) -> WebhookEvent | None:
+        stmt = select(OrmWebhookEvent).where(OrmWebhookEvent.provider_event_id == provider_event_id)
         row = txn.scalars(stmt).first()
         return orm_to_webhook(row) if row is not None else None
 
@@ -283,7 +266,7 @@ class SqlAlchemyWebhookEventRepository:
         *,
         processed_at=None,
     ) -> None:
-        from datetime import datetime as _dt, timezone
+        from datetime import datetime as _dt
 
         values: dict = {"status": status.value}
         if processed_at is not None or status in (
@@ -293,19 +276,15 @@ class SqlAlchemyWebhookEventRepository:
             WebhookEventStatus.DUPLICATE_IGNORED,
             WebhookEventStatus.DEAD_LETTERED,
         ):
-            values["processed_at"] = processed_at or _dt.now(timezone.utc)
-        txn.execute(
-            update(OrmWebhookEvent).where(OrmWebhookEvent.id == event_id).values(**values)
-        )
+            values["processed_at"] = processed_at or _dt.now(UTC)
+        txn.execute(update(OrmWebhookEvent).where(OrmWebhookEvent.id == event_id).values(**values))
         txn.flush()
 
 
 class SqlAlchemyReconciliationRecordRepository:
     """Append-only reconciliation verdicts (Task 13)."""
 
-    def append(
-        self, txn, tenant_id: UUID, record: ReconciliationRecord
-    ) -> ReconciliationRecord:
+    def append(self, txn, tenant_id: UUID, record: ReconciliationRecord) -> ReconciliationRecord:
         row = reconciliation_to_orm(tenant_id, record)
         txn.add(row)
         txn.flush()
@@ -332,4 +311,3 @@ class SqlAlchemyAuditEventRepository:
         txn.add(row)
         txn.flush()
         return event
-

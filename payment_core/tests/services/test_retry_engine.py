@@ -5,6 +5,7 @@ taxonomy, retries only the safe-to-retry classes, refuses to repeat an
 unprotected money-moving call, and reaches the dead-letter path once the attempt
 budget is exhausted.
 """
+
 from __future__ import annotations
 
 import unittest
@@ -195,9 +196,7 @@ class DecisionTests(unittest.TestCase):
         ):
             with self.subTest(operation=operation):
                 with self.assertRaises(UnsafeRetryError):
-                    self.engine.decide(
-                        MockProviderTimeoutError(), attempt=1, operation=operation
-                    )
+                    self.engine.decide(MockProviderTimeoutError(), attempt=1, operation=operation)
 
     def test_money_moving_operation_is_retried_when_protected(self):
         decision = self.engine.decide(

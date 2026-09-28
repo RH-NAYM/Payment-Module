@@ -18,6 +18,7 @@ model faithfully:
 * **Unique constraints.** The idempotency and webhook-event stores raise on a
   duplicate key exactly where PostgreSQL would.
 """
+
 from __future__ import annotations
 
 import threading
@@ -39,10 +40,10 @@ from payment_core.services.idempotency import IdempotencyResult, IdempotencyServ
 from payment_core.services.idempotent_operations import IdempotentOperation
 
 __all__ = [
+    "DuplicateWebhookEventError",
     "FakeStore",
     "FakeUnitOfWork",
     "InMemoryIdempotencyService",
-    "DuplicateWebhookEventError",
 ]
 
 
@@ -84,7 +85,7 @@ class FakeStore:
 
 
 class _Payments:
-    def __init__(self, uow: "FakeUnitOfWork") -> None:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
         self._uow = uow
 
     def _visible(self) -> dict[UUID, Payment]:
@@ -99,14 +100,9 @@ class _Payments:
         self._uow._acquire(payment_id)
         return self._visible().get(payment_id)
 
-    def get_by_idempotency_key(
-        self, txn, tenant_id: UUID, idempotency_key: str
-    ) -> Payment | None:
+    def get_by_idempotency_key(self, txn, tenant_id: UUID, idempotency_key: str) -> Payment | None:
         for payment in self._visible().values():
-            if (
-                payment.merchant_id == tenant_id
-                and payment.idempotency_key == idempotency_key
-            ):
+            if payment.merchant_id == tenant_id and payment.idempotency_key == idempotency_key:
                 return payment
         return None
 
@@ -141,12 +137,12 @@ class _Payments:
             and (p.updated_at or p.created_at) <= older_than
             and (tenant_id is None or p.merchant_id == tenant_id)
         ]
-        found.sort(key=lambda p: (p.updated_at or p.created_at))
+        found.sort(key=lambda p: p.updated_at or p.created_at)
         return found[:limit]
 
 
 class _Transactions:
-    def __init__(self, uow: "FakeUnitOfWork") -> None:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
         self._uow = uow
 
     def append(self, txn, tenant_id: UUID, transaction: Transaction) -> Transaction:
@@ -155,7 +151,7 @@ class _Transactions:
 
 
 class _Refunds:
-    def __init__(self, uow: "FakeUnitOfWork") -> None:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
         self._uow = uow
 
     def _visible(self) -> dict[UUID, Refund]:
@@ -177,20 +173,15 @@ class _Refunds:
     def list_for_payment(self, txn, payment_id: UUID) -> list[Refund]:
         return [r for r in self._visible().values() if r.payment_id == payment_id]
 
-    def get_by_idempotency_key(
-        self, txn, tenant_id: UUID, idempotency_key: str
-    ) -> Refund | None:
+    def get_by_idempotency_key(self, txn, tenant_id: UUID, idempotency_key: str) -> Refund | None:
         for refund in self._visible().values():
-            if (
-                refund.merchant_id == tenant_id
-                and refund.idempotency_key == idempotency_key
-            ):
+            if refund.merchant_id == tenant_id and refund.idempotency_key == idempotency_key:
                 return refund
         return None
 
 
 class _Idempotency:
-    def __init__(self, uow: "FakeUnitOfWork") -> None:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
         self._uow = uow
 
     def get(self, txn, tenant_id, key, operation) -> IdempotencyRecord | None:
@@ -199,9 +190,7 @@ class _Idempotency:
     def create(self, txn, tenant_id, record: IdempotencyRecord) -> IdempotencyRecord:
         slot = (tenant_id, record.idempotency_key, _op(record.operation))
         if slot in self._uow.store.idempotency:
-            raise IdempotencyConflictError(
-                tenant_id, record.idempotency_key, _op(record.operation)
-            )
+            raise IdempotencyConflictError(tenant_id, record.idempotency_key, _op(record.operation))
         self._uow.store.idempotency[slot] = record
         return record
 
@@ -218,7 +207,7 @@ class _Idempotency:
 
 
 class _WebhookEvents:
-    def __init__(self, uow: "FakeUnitOfWork") -> None:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
         self._uow = uow
 
     def _visible(self) -> dict[UUID, WebhookEvent]:
@@ -267,7 +256,7 @@ class _WebhookEvents:
 
 
 class _AuditEvents:
-    def __init__(self, uow: "FakeUnitOfWork") -> None:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
         self._uow = uow
 
     def append(self, txn, tenant_id: UUID, event: AuditEvent) -> AuditEvent:
@@ -276,7 +265,7 @@ class _AuditEvents:
 
 
 class _Reconciliations:
-    def __init__(self, uow: "FakeUnitOfWork") -> None:
+    def __init__(self, uow: FakeUnitOfWork) -> None:
         self._uow = uow
 
     def append(self, txn, tenant_id: UUID, record: ReconciliationRecord) -> ReconciliationRecord:
@@ -334,7 +323,7 @@ class FakeUnitOfWork:
                 lock.release()
 
     # -- UnitOfWork protocol ---------------------------------------------
-    def __enter__(self) -> "FakeUnitOfWork":
+    def __enter__(self) -> FakeUnitOfWork:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback) -> None:
@@ -384,7 +373,8 @@ class InMemoryIdempotencyService(IdempotencyService):
                 return IdempotencyResult(kind="new")
             if existing["state"] == "completed":
                 return IdempotencyResult(
-                    kind="completed", result_ref=existing["result_ref"]  # type: ignore[arg-type]
+                    kind="completed",
+                    result_ref=existing["result_ref"],  # type: ignore[arg-type]
                 )
             return IdempotencyResult(kind="in_flight")
 

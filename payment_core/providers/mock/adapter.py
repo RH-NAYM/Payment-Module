@@ -26,13 +26,14 @@ delivered webhooks). It is meant to be a synthetic, deterministic testing tool,
 
 This module is framework- and database-free: stdlib + ``payment_core`` types.
 """
+
 from __future__ import annotations
 
 import hashlib
 import hmac
+from collections.abc import Mapping
 from dataclasses import replace
 from decimal import Decimal
-from typing import Mapping
 from uuid import uuid4
 
 from payment_core.domain import Payment
@@ -43,7 +44,6 @@ from payment_core.providers.mock.modes import (
     MockAuthorizeResponse,
     MockCancelResponse,
     MockCaptureResponse,
-    MockCreatePaymentRequest,
     MockCreatePaymentResponse,
     MockGetPaymentResponse,
     MockGetRefundResponse,
@@ -140,7 +140,6 @@ class MockProvider(BasePaymentProvider):
         # Synthetic adapter: authentication always succeeds (no real secrets).
         self.require_supported(Capability.AUTHENTICATE)
         return None
-
 
     # ------------------------------------------------------------------
     # CREATE_PAYMENT
@@ -262,7 +261,6 @@ class MockProvider(BasePaymentProvider):
         self._replace_payment(replace(state, status=ProviderStatus.FAILED))
         return MockCancelResponse(provider_payment_id=state.provider_payment_id)
 
-
     # ------------------------------------------------------------------
     # REFUND / GET_REFUND
     # ------------------------------------------------------------------
@@ -349,9 +347,7 @@ class MockProvider(BasePaymentProvider):
             http_status=400,
         )
 
-    def verify_webhook(
-        self, *, payload: object, signature: str, timestamp: str
-    ) -> bool:
+    def verify_webhook(self, *, payload: object, signature: str, timestamp: str) -> bool:
         self.require_supported(Capability.WEBHOOK_VERIFICATION)
         expected = sign_payload(self._signable(payload), self._webhook_secret, timestamp)
         return hmac.compare_digest((signature or ""), expected)
@@ -420,9 +416,7 @@ class MockProvider(BasePaymentProvider):
         is exactly the property replay protection relies on.
         """
         state = self._get_payment_or_404(provider_payment_id)
-        event_id = hashlib.sha256(
-            f"{provider_payment_id}:{event_type}".encode("utf-8")
-        ).hexdigest()[:24]
+        event_id = hashlib.sha256(f"{provider_payment_id}:{event_type}".encode()).hexdigest()[:24]
         timestamp = timestamp or "2026-08-19T00:00:00Z"
         payload: Mapping[str, str] = {
             "provider_payment_id": provider_payment_id,
@@ -469,4 +463,3 @@ class MockProvider(BasePaymentProvider):
             provider_status=state.status,
             matched=True,
         )
-

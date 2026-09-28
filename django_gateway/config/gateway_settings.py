@@ -11,10 +11,11 @@ Django projects configure through ``settings.py``, and adding a second settings
 system on top would be two sources of truth. The *validation* the FastAPI side
 gets from Pydantic is reproduced explicitly in :meth:`GatewaySettings.validate`.
 """
+
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 
 __all__ = ["GatewaySettings", "get_gateway_settings"]
 
@@ -54,13 +55,9 @@ class GatewaySettings:
     # -- authentication -------------------------------------------------
     JWT_SIGNING_KEY: str = field(default_factory=lambda: _str("JWT_SIGNING_KEY", ""))
     JWT_KEY_ID: str = field(default_factory=lambda: _str("JWT_KEY_ID", "dev"))
-    JWT_ISSUER: str = field(
-        default_factory=lambda: _str("JWT_ISSUER", "payment-gateway")
-    )
+    JWT_ISSUER: str = field(default_factory=lambda: _str("JWT_ISSUER", "payment-gateway"))
     JWT_TTL_SECONDS: int = field(default_factory=lambda: _int("JWT_TTL_SECONDS", 900))
-    JWT_LEEWAY_SECONDS: int = field(
-        default_factory=lambda: _int("JWT_LEEWAY_SECONDS", 30)
-    )
+    JWT_LEEWAY_SECONDS: int = field(default_factory=lambda: _int("JWT_LEEWAY_SECONDS", 30))
     API_SIGNATURE_MAX_AGE_SECONDS: int = field(
         default_factory=lambda: _int("API_SIGNATURE_MAX_AGE_SECONDS", 300)
     )
@@ -74,12 +71,8 @@ class GatewaySettings:
     RETRY_MAX_DELAY_SECONDS: float = field(
         default_factory=lambda: _float("RETRY_MAX_DELAY_SECONDS", 60.0)
     )
-    RETRY_MULTIPLIER: float = field(
-        default_factory=lambda: _float("RETRY_MULTIPLIER", 2.0)
-    )
-    RETRY_JITTER_RATIO: float = field(
-        default_factory=lambda: _float("RETRY_JITTER_RATIO", 0.2)
-    )
+    RETRY_MULTIPLIER: float = field(default_factory=lambda: _float("RETRY_MULTIPLIER", 2.0))
+    RETRY_JITTER_RATIO: float = field(default_factory=lambda: _float("RETRY_JITTER_RATIO", 0.2))
     WEBHOOK_MAX_AGE_SECONDS: int = field(
         default_factory=lambda: _int("WEBHOOK_MAX_AGE_SECONDS", 300)
     )
@@ -97,9 +90,7 @@ class GatewaySettings:
     )
 
     # -- rate limits ----------------------------------------------------
-    RATE_LIMIT_ENABLED: bool = field(
-        default_factory=lambda: _bool("RATE_LIMIT_ENABLED", True)
-    )
+    RATE_LIMIT_ENABLED: bool = field(default_factory=lambda: _bool("RATE_LIMIT_ENABLED", True))
     RATE_LIMIT_AUTH_PER_MINUTE: int = field(
         default_factory=lambda: _int("RATE_LIMIT_AUTH_PER_MINUTE", 10)
     )
@@ -120,18 +111,10 @@ class GatewaySettings:
     )
 
     # -- providers / infra ----------------------------------------------
-    ENABLED_PROVIDERS: str = field(
-        default_factory=lambda: _str("ENABLED_PROVIDERS", "mock")
-    )
-    DEFAULT_PROVIDER: str = field(
-        default_factory=lambda: _str("DEFAULT_PROVIDER", "mock")
-    )
-    DEFAULT_CURRENCY: str = field(
-        default_factory=lambda: _str("DEFAULT_CURRENCY", "BDT").upper()
-    )
-    REDIS_URL: str = field(
-        default_factory=lambda: _str("REDIS_URL", "redis://localhost:6379/0")
-    )
+    ENABLED_PROVIDERS: str = field(default_factory=lambda: _str("ENABLED_PROVIDERS", "mock"))
+    DEFAULT_PROVIDER: str = field(default_factory=lambda: _str("DEFAULT_PROVIDER", "mock"))
+    DEFAULT_CURRENCY: str = field(default_factory=lambda: _str("DEFAULT_CURRENCY", "BDT").upper())
+    REDIS_URL: str = field(default_factory=lambda: _str("REDIS_URL", "redis://localhost:6379/0"))
     CELERY_BROKER_URL: str = field(
         default_factory=lambda: _str(
             "CELERY_BROKER_URL", _str("REDIS_URL", "redis://localhost:6379/0")
@@ -179,23 +162,17 @@ class GatewaySettings:
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be >= 1")
         if self.RETRY_MAX_DELAY_SECONDS < self.RETRY_BASE_DELAY_SECONDS:
-            raise ValueError(
-                "RETRY_MAX_DELAY_SECONDS must be >= RETRY_BASE_DELAY_SECONDS"
-            )
+            raise ValueError("RETRY_MAX_DELAY_SECONDS must be >= RETRY_BASE_DELAY_SECONDS")
         if not 0 <= self.RETRY_JITTER_RATIO <= 1:
             raise ValueError("RETRY_JITTER_RATIO must be within [0, 1]")
         if self.CELERY_TASK_TIME_LIMIT_SECONDS < self.CELERY_TASK_SOFT_TIME_LIMIT_SECONDS:
-            raise ValueError(
-                "CELERY_TASK_TIME_LIMIT_SECONDS must be >= the soft limit"
-            )
+            raise ValueError("CELERY_TASK_TIME_LIMIT_SECONDS must be >= the soft limit")
         if not self.enabled_providers:
             raise ValueError("ENABLED_PROVIDERS must name at least one provider")
 
     @property
     def enabled_providers(self) -> tuple[str, ...]:
-        return tuple(
-            name.strip() for name in self.ENABLED_PROVIDERS.split(",") if name.strip()
-        )
+        return tuple(name.strip() for name in self.ENABLED_PROVIDERS.split(",") if name.strip())
 
     @property
     def is_production(self) -> bool:
@@ -214,9 +191,7 @@ class GatewaySettings:
         if not self.is_production:
             return
         missing = [
-            name
-            for name in ("JWT_SIGNING_KEY", "ENCRYPTION_KEY")
-            if not getattr(self, name)
+            name for name in ("JWT_SIGNING_KEY", "ENCRYPTION_KEY") if not getattr(self, name)
         ]
         if missing:
             raise RuntimeError(
@@ -225,9 +200,7 @@ class GatewaySettings:
                 + ". Provide them from the environment or secret store."
             )
         if len(self.JWT_SIGNING_KEY.encode()) < 32:
-            raise RuntimeError(
-                "JWT_SIGNING_KEY must be at least 32 bytes for HMAC-SHA256."
-            )
+            raise RuntimeError("JWT_SIGNING_KEY must be at least 32 bytes for HMAC-SHA256.")
 
 
 _cached: GatewaySettings | None = None

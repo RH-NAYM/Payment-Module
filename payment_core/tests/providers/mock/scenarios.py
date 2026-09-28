@@ -11,9 +11,10 @@ Where a scenario is fundamentally about persistence (``..._webhook_lost``,
 modelled as an in-memory dict so the scenario stays framework-free; the E2E test
 in ``tests/concurrency`` proves the same flows against the real repositories.
 """
+
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -30,20 +31,21 @@ from payment_core.providers.mock import (
     MockRefundState,
     MockWebhookPayload,
     SimulationMode,
+    provider_status_to_payment_status,
 )
 
 __all__ = [
     "ScenarioResult",
-    "scenario_successful_payment",
-    "scenario_payment_timeout",
-    "scenario_provider_success_webhook_lost",
-    "scenario_provider_success_local_db_failure",
-    "scenario_duplicate_webhook",
+    "scenario_delayed_webhook",
     "scenario_duplicate_payment_request",
+    "scenario_duplicate_webhook",
     "scenario_failed_refund",
     "scenario_partial_refund",
+    "scenario_payment_timeout",
+    "scenario_provider_success_local_db_failure",
+    "scenario_provider_success_webhook_lost",
     "scenario_reconciliation_repair",
-    "scenario_delayed_webhook",
+    "scenario_successful_payment",
 ]
 
 _DEFAULT_AMOUNT = Money(Decimal("100.00"), "BDT")
@@ -99,6 +101,8 @@ def _create(provider, merchant_id, amount, mode, idempotency_key):
             mode=mode,
         )
     )
+
+
 def scenario_successful_payment(
     *, merchant_id: UUID | None = None, amount: Money | None = None
 ) -> ScenarioResult:
@@ -134,8 +138,10 @@ def scenario_payment_timeout(
     try:
         provider.create_payment(
             MockCreatePaymentRequest(
-                amount=amount, merchant_id=merchant_id,
-                idempotency_key="scen-timeout", mode=SimulationMode.TIMEOUT,
+                amount=amount,
+                merchant_id=merchant_id,
+                idempotency_key="scen-timeout",
+                mode=SimulationMode.TIMEOUT,
             )
         )
     except MockProviderTimeoutError as exc:
@@ -162,16 +168,25 @@ def scenario_provider_success_webhook_lost(
     amount = amount or _DEFAULT_AMOUNT
     create = _create(provider, merchant_id, amount, SimulationMode.SUCCESS, "scen-wl")
     payment = make_payment(
-        merchant_id=merchant_id, amount=amount,
-        provider_payment_id=create.provider_payment_id, status=PaymentStatus.INITIATED,
+        merchant_id=merchant_id,
+        amount=amount,
+        provider_payment_id=create.provider_payment_id,
+        status=PaymentStatus.INITIATED,
     )
-    # no webhook ever arrived -> re-query provider as the recovery path
+    # no webhook ever arrived -> re-query provider as the recovery path. The
+    # recovered state must come from the provider's ledger, not be assumed:
+    # polling is only a real recovery if the polled status is what gets applied.
     upstream = provider.get_payment(create.provider_payment_id)
     completed = PaymentStateMachine().transition(
-        payment, PaymentStatus.COMPLETED, actor="scenario", reason="poll-recovered"
+        payment,
+        provider_status_to_payment_status(upstream.status),
+        actor="scenario",
+        reason="poll-recovered",
     )
     return ScenarioResult(
-        provider=provider, status=completed.status, payment=completed,
+        provider=provider,
+        status=completed.status,
+        payment=completed,
         provider_payment_id=create.provider_payment_id,
         provider_transaction_id=create.provider_transaction_id,
     )
@@ -187,20 +202,29 @@ def scenario_provider_success_local_db_failure(
     amount = amount or _DEFAULT_AMOUNT
     create = _create(provider, merchant_id, amount, SimulationMode.SUCCESS, "scen-db")
     payment = make_payment(
-        merchant_id=merchant_id, amount=amount,
-        provider_payment_id=create.provider_payment_id, status=PaymentStatus.INITIATED,
+        merchant_id=merchant_id,
+        amount=amount,
+        provider_payment_id=create.provider_payment_id,
+        status=PaymentStatus.INITIATED,
     )
     # simulated local persistence failure (the DB write raised), then recovery:
     # re-read the trusted provider ledger and apply the settled state.
     upstream = provider.get_payment(create.provider_payment_id)
     recovered = PaymentStateMachine().transition(
-        payment, PaymentStatus.COMPLETED, actor="scenario", reason="db-recovered"
+        payment,
+        provider_status_to_payment_status(upstream.status),
+        actor="scenario",
+        reason="db-recovered",
     )
     return ScenarioResult(
-        provider=provider, status=recovered.status, payment=recovered,
+        provider=provider,
+        status=recovered.status,
+        payment=recovered,
         provider_payment_id=create.provider_payment_id,
-        provider_transaction_id=create.provider_transaction_id, repaired=True,
+        provider_transaction_id=create.provider_transaction_id,
+        repaired=True,
     )
+
 
 def scenario_duplicate_webhook(
     *, merchant_id: UUID | None = None, amount: Money | None = None
@@ -233,8 +257,10 @@ def scenario_duplicate_payment_request(
     merchant_id = merchant_id or uuid4()
     amount = amount or _DEFAULT_AMOUNT
     req = MockCreatePaymentRequest(
-        amount=amount, merchant_id=merchant_id,
-        idempotency_key="scen-dpr", mode=SimulationMode.SUCCESS,
+        amount=amount,
+        merchant_id=merchant_id,
+        idempotency_key="scen-dpr",
+        mode=SimulationMode.SUCCESS,
     )
     first = provider.create_payment(req)
     second = provider.create_payment(req)
@@ -256,8 +282,10 @@ def scenario_failed_refund(
     amount = amount or _DEFAULT_AMOUNT
     create = _create(provider, merchant_id, amount, SimulationMode.SUCCESS, "scen-fr")
     payment = make_payment(
-        merchant_id=merchant_id, amount=amount,
-        provider_payment_id=create.provider_payment_id, status=PaymentStatus.COMPLETED,
+        merchant_id=merchant_id,
+        amount=amount,
+        provider_payment_id=create.provider_payment_id,
+        status=PaymentStatus.COMPLETED,
     )
     provider.default_mode = SimulationMode.PROVIDER_ERROR
     error = None
@@ -266,7 +294,9 @@ def scenario_failed_refund(
     except MockProviderError as exc:
         error = exc
     return ScenarioResult(
-        provider=provider, status=payment.status, payment=payment,
+        provider=provider,
+        status=payment.status,
+        payment=payment,
         provider_payment_id=create.provider_payment_id,
         error_code=error.code if error is not None else None,
     )
@@ -281,14 +311,18 @@ def scenario_partial_refund(
     amount = amount or _DEFAULT_AMOUNT
     create = _create(provider, merchant_id, amount, SimulationMode.SUCCESS, "scen-pr")
     payment = make_payment(
-        merchant_id=merchant_id, amount=amount,
-        provider_payment_id=create.provider_payment_id, status=PaymentStatus.COMPLETED,
+        merchant_id=merchant_id,
+        amount=amount,
+        provider_payment_id=create.provider_payment_id,
+        status=PaymentStatus.COMPLETED,
     )
     partial = Money(Decimal("30.00"), amount.currency)
     response = provider.refund(payment, partial)
     refund = provider.get_refund(response.provider_refund_id)
     return ScenarioResult(
-        provider=provider, status=PaymentStatus.COMPLETED, payment=payment,
+        provider=provider,
+        status=PaymentStatus.COMPLETED,
+        payment=payment,
         provider_payment_id=create.provider_payment_id,
         provider_transaction_id=create.provider_transaction_id,
         refunds=(refund,),
@@ -304,7 +338,10 @@ def scenario_reconciliation_repair(
     merchant_id = merchant_id or uuid4()
     amount = amount or _DEFAULT_AMOUNT
     create = _create(
-        provider, merchant_id, amount, SimulationMode.RECONCILIATION_MISMATCH,
+        provider,
+        merchant_id,
+        amount,
+        SimulationMode.RECONCILIATION_MISMATCH,
         "scen-rc",
     )
     reconcile = provider.reconcile_transaction(create.provider_transaction_id)
@@ -313,7 +350,9 @@ def scenario_reconciliation_repair(
     upstream = provider.get_payment(create.provider_payment_id)  # repair source
     repaired_local = PaymentStatus(upstream.status.value)
     return ScenarioResult(
-        provider=provider, status=repaired_local, payment=None,
+        provider=provider,
+        status=repaired_local,
+        payment=None,
         provider_payment_id=create.provider_payment_id,
         provider_transaction_id=create.provider_transaction_id,
         repaired=mismatch,
@@ -331,16 +370,19 @@ def scenario_delayed_webhook(
     # the webhook is emitted after the fact (delayed), with a stable event id
     webhook = provider.emit_webhook(create.provider_payment_id)
     payment = make_payment(
-        merchant_id=merchant_id, amount=amount,
-        provider_payment_id=create.provider_payment_id, status=PaymentStatus.INITIATED,
+        merchant_id=merchant_id,
+        amount=amount,
+        provider_payment_id=create.provider_payment_id,
+        status=PaymentStatus.INITIATED,
     )
     completed = PaymentStateMachine().transition(
         payment, PaymentStatus.COMPLETED, actor="scenario", reason="delayed-webhook"
     )
     return ScenarioResult(
-        provider=provider, status=completed.status, payment=completed,
+        provider=provider,
+        status=completed.status,
+        payment=completed,
         provider_payment_id=create.provider_payment_id,
         provider_transaction_id=create.provider_transaction_id,
         webhooks=(webhook,),
     )
-

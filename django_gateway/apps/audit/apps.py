@@ -1,4 +1,5 @@
 """Django app config for audit (Task 09)."""
+
 from django.apps import AppConfig
 
 

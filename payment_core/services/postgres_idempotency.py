@@ -28,10 +28,11 @@ all satisfy it), so the same backend is usable from the FastAPI and Django
 sides and from the concurrency tests. SQL is written against the Task 09
 logical schema.
 """
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from payment_core.services.idempotency import IdempotencyResult, IdempotencyService
@@ -40,6 +41,12 @@ from payment_core.services.idempotent_operations import IdempotentOperation
 __all__ = ["PostgresIdempotencyService"]
 
 # Column names follow the Task 09 schema (fastapi_gateway/django_gateway parity).
+#
+# ruff's S608 (SQL built by string formatting) is suppressed on each statement below.
+# The only interpolated values are `_TABLE` and `_COLS`, module constants defined here
+# and never derived from input; every caller-supplied value goes through a `%s`
+# placeholder and is bound by the driver. Adding an interpolated value to one of these
+# statements would make the suppression wrong, so keep new values as placeholders.
 _TABLE = "idempotency_records"
 _COLS = "id, tenant_id, idem_key, operation, scope, fingerprint, state, created_at"
 
@@ -48,26 +55,27 @@ _INSERT_SQL = f"""
     VALUES (%s, %s, %s, %s, %s, %s, 'IN_PROGRESS', %s)
     ON CONFLICT (tenant_id, idem_key, operation) DO NOTHING
     RETURNING id
-"""
+"""  # noqa: S608
 
 _SELECT_FOR_UPDATE_SQL = f"""
     SELECT state, result_ref FROM {_TABLE}
     WHERE tenant_id = %s AND idem_key = %s AND operation = %s
     FOR UPDATE
-"""
+"""  # noqa: S608
 
 _COMPLETE_SQL = f"""
     UPDATE {_TABLE}
     SET state = 'COMPLETED', result_ref = %s, entity_id = %s::uuid, completed_at = %s
     WHERE tenant_id = %s AND idem_key = %s AND operation = %s
       AND state = 'IN_PROGRESS'
-"""
+"""  # noqa: S608
 
 _SELECT_RESULT_SQL = f"""
     SELECT result_ref FROM {_TABLE}
     WHERE tenant_id = %s AND idem_key = %s AND operation = %s
       AND state = 'COMPLETED'
-"""
+"""  # noqa: S608
+
 
 class PostgresIdempotencyService(IdempotencyService):
     """Atomic, unique-constraint-backed idempotency backend for PostgreSQL.
@@ -99,7 +107,7 @@ class PostgresIdempotencyService(IdempotencyService):
         conn = self._connect()
         try:
             cur = conn.cursor()
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             cur.execute(
                 _INSERT_SQL,
                 (
@@ -133,10 +141,7 @@ class PostgresIdempotencyService(IdempotencyService):
         finally:
             conn.close()
 
-
-    def check_existing(
-        self, *, key: str, operation: IdempotentOperation
-    ) -> str | None:
+    def check_existing(self, *, key: str, operation: IdempotentOperation) -> str | None:
         """Return the stored result_ref if ``(key, operation)`` is COMPLETED."""
         conn = self._connect()
         try:
@@ -176,7 +181,7 @@ class PostgresIdempotencyService(IdempotencyService):
                 (
                     result_ref,
                     result_ref,
-                    datetime.now(timezone.utc),
+                    datetime.now(UTC),
                     str(self.tenant_id),
                     key,
                     operation.value,
@@ -191,4 +196,3 @@ class PostgresIdempotencyService(IdempotencyService):
             conn.commit()
         finally:
             conn.close()
-

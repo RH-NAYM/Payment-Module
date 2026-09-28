@@ -4,6 +4,7 @@ Logical schema source: ``docs/05_ERD.md``. ``providers`` is a global catalog
 (not tenant-scoped); ``provider_accounts`` is tenant-scoped {T};
 ``api_credentials`` holds encrypted provider secrets keyed by provider.
 """
+
 from __future__ import annotations
 
 import uuid

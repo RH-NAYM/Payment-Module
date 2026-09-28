@@ -1,4 +1,5 @@
 """Webhook model: ``webhook_events``. {T}, append-only (never soft-deleted)."""
+
 from __future__ import annotations
 
 import uuid

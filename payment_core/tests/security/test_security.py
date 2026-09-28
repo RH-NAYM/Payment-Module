@@ -6,14 +6,15 @@ AES-256 key, ``"test-secret-not-real"`` for secret values), per GLOBAL_RULES.
 
 from __future__ import annotations
 
+import hmac as hmac_module
 import os
 import subprocess
 import sys
-import hmac as hmac_module
 
 import pytest
 
 from payment_core.security import (
+    REDACTED,
     CredentialScope,
     EncryptedPayload,
     EncryptionError,
@@ -22,7 +23,6 @@ from payment_core.security import (
     EnvSecretsProvider,
     ProviderCredentialNotFoundError,
     ProviderCredentialRotateError,
-    REDACTED,
     SecretNotFoundError,
     SecretRotationNotSupportedError,
     UnknownKeyVersionError,
@@ -58,9 +58,7 @@ def test_key_rotation_keeps_old_data_decryptable() -> None:
     old_payload = old.encrypt(b"old-data-under-v1")
     assert old_payload.key_version == "v1"
 
-    rotated = EncryptionService(
-        {"v1": KEY_V1, "v2": KEY_V2}, current_key_version="v2"
-    )
+    rotated = EncryptionService({"v1": KEY_V1, "v2": KEY_V2}, current_key_version="v2")
     # Old data still decrypts because v1 is still held (payload carries the version).
     assert rotated.decrypt(old_payload) == b"old-data-under-v1"
     # New data is encrypted under the current (rotated) key.
@@ -187,7 +185,7 @@ def test_env_secrets_provider_missing_raises() -> None:
 
 def test_env_secrets_provider_dotenv_load(tmp_path) -> None:
     dotenv = tmp_path / "env"
-    dotenv.write_text("GATEWAY_SECRET=\"quoted-value-123\"\n# comment\n", encoding="utf-8")
+    dotenv.write_text('GATEWAY_SECRET="quoted-value-123"\n# comment\n', encoding="utf-8")
     p = EnvSecretsProvider(env={}, env_file=str(dotenv))
     assert p.get_secret("GATEWAY_SECRET") == "quoted-value-123"
 
@@ -292,12 +290,20 @@ def test_rotate_credential_raises() -> None:
 # Framework-free invariant
 # ---------------------------------------------------------------------------
 
-REPO_ROOT = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "..")
-)
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 FORBIDDEN_ROOTS = {
-    "fastapi", "starlette", "uvicorn", "django", "celery", "redis",
-    "sqlalchemy", "asyncpg", "psycopg", "requests", "httpx", "pydantic",
+    "fastapi",
+    "starlette",
+    "uvicorn",
+    "django",
+    "celery",
+    "redis",
+    "sqlalchemy",
+    "asyncpg",
+    "psycopg",
+    "requests",
+    "httpx",
+    "pydantic",
 }
 
 

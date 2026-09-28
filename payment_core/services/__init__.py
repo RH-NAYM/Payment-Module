@@ -121,4 +121,3 @@ __all__ = [
     "refunded_total",
     "refund_headroom",
 ]
-

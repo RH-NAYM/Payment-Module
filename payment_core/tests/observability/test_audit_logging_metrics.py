@@ -5,8 +5,10 @@ asserted rather than asserted-about: **no secret, password, CVV, auth header or 
 token may ever reach a log line or an audit event.** Those tests drive real secrets
 through the real code paths and then grep the output.
 """
+
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import logging
@@ -16,19 +18,14 @@ from decimal import Decimal
 from uuid import uuid4
 
 from payment_core.domain.clock import utcnow
-from payment_core.domain.enums import AuditAction, PaymentStatus, RefundStatus
+from payment_core.domain.enums import AuditAction, PaymentStatus
 from payment_core.error_taxonomy import DEFAULT_RETRYABLE, ErrorClass
 from payment_core.exceptions import (
-    AmountMismatchError,
     AuthenticationError,
     AuthorizationError,
     ConfigurationError,
     CurrencyError,
-    IdempotencyConflictError,
-    InvalidStateTransitionError,
-    MissingIdempotencyKeyError,
     NotFoundError,
-    OrderNotFoundError,
     PaymentError,
     PaymentNotFoundError,
     ProviderAuthenticationError,
@@ -41,8 +38,6 @@ from payment_core.exceptions import (
     ReconciliationError,
     RefundCeilingExceededError,
     RefundError,
-    RefundNotAllowedError,
-    RefundNotFoundError,
     StateError,
     TenancyError,
     ValidationError,
@@ -53,7 +48,6 @@ from payment_core.exceptions import (
 from payment_core.money import Money
 from payment_core.security.redaction import (
     DEFAULT_RETENTION,
-    SENSITIVE_KEYS,
     RetentionCategory,
     RetentionPolicy,
     is_sensitive_key,
@@ -313,9 +307,7 @@ class RedactionTests(unittest.TestCase):
         secret into a message in the first place.
         """
         self.assertIn("hunter2", redact_text("something about hunter2 happened"))
-        self.assertEqual(
-            redact_mapping({"password": "hunter2"})["password"], "[REDACTED]"
-        )
+        self.assertEqual(redact_mapping({"password": "hunter2"})["password"], "[REDACTED]")
 
     def test_non_sensitive_data_survives(self):
         payload = {"amount": "100.00", "currency": "BDT", "status": "COMPLETED"}
@@ -339,9 +331,7 @@ class RetentionPolicyTests(unittest.TestCase):
 
     def test_an_unknown_category_over_retains_rather_than_under_retains(self):
         policy = RetentionPolicy()
-        self.assertEqual(
-            policy.period_days("something-new"), max(DEFAULT_RETENTION.values())
-        )
+        self.assertEqual(policy.period_days("something-new"), max(DEFAULT_RETENTION.values()))
 
     def test_the_expiry_hook_exists_and_is_computable(self):
         policy = RetentionPolicy()
@@ -395,7 +385,7 @@ class AuditServiceTests(unittest.TestCase):
         event = self.service.record(
             action=AuditAction.UPDATED, entity_type="Payment", entity_id=uuid4()
         )
-        with self.assertRaises(Exception):
+        with self.assertRaises(dataclasses.FrozenInstanceError):
             event.current_state = "tampered"  # type: ignore[misc]
 
     def test_a_caller_cannot_write_a_secret_into_the_trail(self):
@@ -527,9 +517,7 @@ class AuditRetrofitTests(unittest.TestCase):
         provider = MockProvider(default_mode=SimulationMode.SUCCESS)
         tenant = uuid4()
         create = provider.create_payment(
-            MockCreatePaymentRequest(
-                amount=AMOUNT, merchant_id=tenant, idempotency_key="audit-1"
-            )
+            MockCreatePaymentRequest(amount=AMOUNT, merchant_id=tenant, idempotency_key="audit-1")
         )
         payment = store.seed_payment(
             make_payment(
@@ -547,26 +535,20 @@ class AuditRetrofitTests(unittest.TestCase):
         from payment_core.tests.providers.mock.scenarios import make_payment
 
         store = FakeStore()
-        payment = store.seed_payment(
-            make_payment(amount=AMOUNT, status=PaymentStatus.PENDING)
-        )
+        payment = store.seed_payment(make_payment(amount=AMOUNT, status=PaymentStatus.PENDING))
         with FakeUnitOfWork(store) as uow:
             execute_state_transition(
                 uow=uow, payment_id=payment.payment_id, target=PaymentStatus.COMPLETED
             )
-        transitions = [
-            a for a in store.audit_events if a.action is AuditAction.STATE_TRANSITION
-        ]
+        transitions = [a for a in store.audit_events if a.action is AuditAction.STATE_TRANSITION]
         self.assertEqual(len(transitions), 1)
 
     def test_a_refund_writes_an_audit_event(self):
         from payment_core.services.refund_service import RefundService
         from payment_core.tests.fakes import FakeUnitOfWork
 
-        store, provider, tenant, payment, _ = self._store_and_provider()
-        service = RefundService(
-            uow_factory=lambda: FakeUnitOfWork(store), provider=provider
-        )
+        store, provider, _tenant, payment, _ = self._store_and_provider()
+        service = RefundService(uow_factory=lambda: FakeUnitOfWork(store), provider=provider)
         service.create_refund(
             payment_id=payment.payment_id,
             amount=Money(Decimal("30.00"), "BDT"),
@@ -600,9 +582,7 @@ class AuditRetrofitTests(unittest.TestCase):
             config=ReconciliationConfig(stale_after=timedelta(minutes=15)),
         )
         engine.reconcile_payment(stuck)
-        reconciled = [
-            a for a in store.audit_events if a.action is AuditAction.RECONCILED
-        ]
+        reconciled = [a for a in store.audit_events if a.action is AuditAction.RECONCILED]
         self.assertEqual(len(reconciled), 1)
         self.assertIn("reconciliation_status", dict(reconciled[0].details))
 
@@ -640,9 +620,7 @@ class AuditRetrofitTests(unittest.TestCase):
                 timestamp=webhook.timestamp,
             )
         )
-        webhook_audits = [
-            a for a in store.audit_events if a.entity_type == "WebhookEvent"
-        ]
+        webhook_audits = [a for a in store.audit_events if a.entity_type == "WebhookEvent"]
         self.assertTrue(webhook_audits)
 
     def test_no_audit_event_anywhere_contains_a_secret(self):
@@ -654,7 +632,7 @@ class AuditRetrofitTests(unittest.TestCase):
         )
         from payment_core.tests.fakes import FakeUnitOfWork
 
-        store, provider, tenant, _, create = self._store_and_provider()
+        store, provider, tenant, _, _create = self._store_and_provider()
         pipeline = WebhookPipeline(
             uow_factory=lambda: FakeUnitOfWork(store),
             provider=provider,
@@ -711,9 +689,7 @@ class StructuredLoggingTests(unittest.TestCase):
     def setUp(self):
         self.buffer = io.StringIO()
         handler = logging.StreamHandler(self.buffer)
-        handler.setFormatter(
-            JsonFormatter(service="payment-gateway", environment="test")
-        )
+        handler.setFormatter(JsonFormatter(service="payment-gateway", environment="test"))
         self.logger = logging.getLogger(f"test.{uuid4().hex}")
         self.logger.handlers = [handler]
         self.logger.setLevel(logging.DEBUG)
@@ -737,9 +713,7 @@ class StructuredLoggingTests(unittest.TestCase):
                 provider="mock",
             )
         ):
-            self.logger.info(
-                "provider_call", extra={"event": "provider_call", "duration_ms": 42.5}
-            )
+            self.logger.info("provider_call", extra={"event": "provider_call", "duration_ms": 42.5})
         line = self._emitted()
         for field in LOG_FIELDS:
             with self.subTest(field=field):
@@ -814,10 +788,7 @@ class StructuredLoggingTests(unittest.TestCase):
             configure_logging(service="svc", environment="test")
             self.assertNotIn(plain, root.handlers)
             self.assertTrue(
-                all(
-                    isinstance(handler.formatter, JsonFormatter)
-                    for handler in root.handlers
-                )
+                all(isinstance(handler.formatter, JsonFormatter) for handler in root.handlers)
             )
         finally:
             root.handlers = original
@@ -857,15 +828,11 @@ class MetricsTests(unittest.TestCase):
     def test_attributes_separate_series(self):
         self.metrics.add(MetricName.PROVIDER_CALLS, attributes={"provider": "mock"})
         self.metrics.add(MetricName.PROVIDER_CALLS, attributes={"provider": "bkash"})
-        self.assertEqual(
-            self.metrics.counter(MetricName.PROVIDER_CALLS, {"provider": "mock"}), 1
-        )
+        self.assertEqual(self.metrics.counter(MetricName.PROVIDER_CALLS, {"provider": "mock"}), 1)
 
     def test_a_rate_with_no_data_is_none_not_zero(self):
-        """"No calls yet" and "no errors in a thousand calls" must differ."""
-        self.assertIsNone(
-            self.metrics.rate(MetricName.PROVIDER_ERRORS, MetricName.PROVIDER_CALLS)
-        )
+        """ "No calls yet" and "no errors in a thousand calls" must differ."""
+        self.assertIsNone(self.metrics.rate(MetricName.PROVIDER_ERRORS, MetricName.PROVIDER_CALLS))
         self.metrics.add(MetricName.PROVIDER_CALLS, 4)
         self.metrics.add(MetricName.PROVIDER_ERRORS, 1)
         self.assertEqual(
@@ -875,13 +842,9 @@ class MetricsTests(unittest.TestCase):
 
     def test_duration_is_recorded_even_when_the_block_raises(self):
         with self.assertRaises(RuntimeError):
-            with observe_duration(
-                MetricName.PROVIDER_LATENCY_MS, registry=self.metrics
-            ):
+            with observe_duration(MetricName.PROVIDER_LATENCY_MS, registry=self.metrics):
                 raise RuntimeError("provider blew up")
-        errored = self.metrics.histogram(
-            MetricName.PROVIDER_LATENCY_MS, {"outcome": "error"}
-        )
+        errored = self.metrics.histogram(MetricName.PROVIDER_LATENCY_MS, {"outcome": "error"})
         self.assertIsNotNone(errored, "a latency histogram must count failures too")
         self.assertEqual(errored["count"], 1)
 
@@ -935,9 +898,7 @@ class HealthTests(unittest.TestCase):
         self.assertFalse(report.is_ready)
 
     def test_degradation_is_distinguished_from_failure(self):
-        report = HealthReport.from_checks(
-            {"database": "ok", "redis": HealthStatus.DEGRADED}
-        )
+        report = HealthReport.from_checks({"database": "ok", "redis": HealthStatus.DEGRADED})
         self.assertEqual(report.status, HealthStatus.DEGRADED)
         self.assertFalse(report.is_ready)
 

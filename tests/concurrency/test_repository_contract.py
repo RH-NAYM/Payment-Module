@@ -7,6 +7,7 @@ and Django ORM repository/UnitOfWork classes structurally satisfy them without
 needing a live database. It intentionally imports only the public implementations
 and the abstract ports — no ORM model type is exercised here.
 """
+
 from __future__ import annotations
 
 from payment_core.ports.repositories import (

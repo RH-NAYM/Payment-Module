@@ -14,27 +14,26 @@ only ARQ-specific code, and ``payment_core`` never learns that ARQ exists.
 ARQ itself is an optional import — the module is importable (and testable) without
 it installed, because the jobs are ordinary async functions.
 """
+
 from __future__ import annotations
 
 import logging
 from datetime import timedelta
-from typing import Any, Callable
+from typing import Any
 from uuid import UUID
 
+from fastapi_gateway.app.core.settings import Settings, get_settings
 from payment_core.services.reconciliation import (
     ReconciliationConfig,
     run_reconciliation_batch,
 )
-from payment_core.services.retry_engine import ErrorClass
-
-from fastapi_gateway.app.core.settings import Settings, get_settings
 
 __all__ = [
+    "WorkerSettings",
+    "build_reconciliation_config",
+    "handle_dead_letter",
     "process_webhook_event",
     "reconcile",
-    "handle_dead_letter",
-    "build_reconciliation_config",
-    "WorkerSettings",
 ]
 
 logger = logging.getLogger(__name__)
@@ -76,9 +75,7 @@ async def process_webhook_event(
     return outcome.status.value
 
 
-async def reconcile(
-    ctx: dict[str, Any], *, tenant_id: str | None = None
-) -> dict[str, int]:
+async def reconcile(ctx: dict[str, Any], *, tenant_id: str | None = None) -> dict[str, int]:
     """Scheduled reconciliation batch (Task 13).
 
     Calls ``run_reconciliation_batch`` — the plain callable the engine exposes

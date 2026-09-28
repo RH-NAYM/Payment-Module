@@ -17,11 +17,12 @@ All of that happens inside the single DB transaction owned by the caller's
 UnitOfWork; the ``get_for_update`` row lock guarantees two concurrent
 transitions serialize instead of both "winning" into conflicting states.
 """
+
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from payment_core.domain.audit_event import AuditEvent
 from payment_core.domain.enums import AuditAction, PaymentStatus
@@ -31,13 +32,13 @@ from payment_core.exceptions import PaymentNotFoundError
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.services.audit import AuditService
 from payment_core.services.idempotency import IdempotencyResult, IdempotencyService
-from payment_core.services.observability import MetricName, metrics
 from payment_core.services.idempotent_operations import IdempotentOperation
+from payment_core.services.observability import MetricName, metrics
 
 __all__ = [
     "CreatePaymentOutcome",
-    "TransitionOutcome",
     "PaymentNotFoundError",
+    "TransitionOutcome",
     "create_payment_idempotently",
     "execute_state_transition",
 ]
@@ -106,9 +107,7 @@ def create_payment_idempotently(
         details={"idempotency_key": key},
     )
     uow.audit_events.append(uow.txn, tenant_id, audit)
-    uow.idempotency.mark_completed(
-        uow.txn, tenant_id, key, operation, str(saved.payment_id)
-    )
+    uow.idempotency.mark_completed(uow.txn, tenant_id, key, operation, str(saved.payment_id))
 
     uow.commit()
     metrics.add(MetricName.PAYMENT_CREATED)
@@ -145,9 +144,7 @@ def execute_state_transition(
     if payment is None:
         raise PaymentNotFoundError(payment_id)
 
-    new_payment = PaymentStateMachine().transition(
-        payment, target, reason=reason, actor=actor
-    )
+    new_payment = PaymentStateMachine().transition(payment, target, reason=reason, actor=actor)
     audit = new_payment.audit_events[-1]
 
     saved = uow.payments.save(uow.txn, new_payment)

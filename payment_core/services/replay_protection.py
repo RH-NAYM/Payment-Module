@@ -15,9 +15,10 @@ reach business logic:
 Nothing here trusts the webhook body. The pipeline uses this plus
 ``provider.verify_payment(...)`` before any state transition.
 """
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from payment_core.domain.clock import utcnow
 
@@ -61,7 +62,7 @@ def parse_timestamp(value: str) -> datetime:
         text = text[:-1] + "+00:00"
     parsed = datetime.fromisoformat(text)
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
     return parsed
 
 
@@ -109,9 +110,7 @@ class ReplayProtection:
                 provider, payload=payload, signature=signature, timestamp=timestamp
             )
         else:
-            ok = provider.verify_webhook(
-                payload=payload, signature=signature, timestamp=timestamp
-            )
+            ok = provider.verify_webhook(payload=payload, signature=signature, timestamp=timestamp)
         if not ok:
             raise WebhookSignatureError()
 

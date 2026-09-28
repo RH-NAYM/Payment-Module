@@ -78,7 +78,7 @@ class Money:
 
     # -- explicit conversion paths -----------------------------------------
     @classmethod
-    def from_str(cls, value: str, currency: str = "BDT") -> "Money":
+    def from_str(cls, value: str, currency: str = "BDT") -> Money:
         """Build a ``Money`` from a string, e.g. ``Money.from_str("100.50")``.
 
         This is the *intentional* conversion path for textual input. A string
@@ -86,17 +86,15 @@ class Money:
         currency's precision.
         """
         if not isinstance(value, str):
-            raise TypeError(
-                f"Money.from_str expects a str, got {type(value).__name__}"
-            )
+            raise TypeError(f"Money.from_str expects a str, got {type(value).__name__}")
         return cls(Decimal(value), currency)
 
     @classmethod
-    def zero(cls, currency: str = "BDT") -> "Money":
+    def zero(cls, currency: str = "BDT") -> Money:
         """Return a zero amount in the given currency."""
         return cls(Decimal("0.00"), currency)
 
-    def _require_same_currency(self, other: "Money") -> None:
+    def _require_same_currency(self, other: Money) -> None:
         if self.currency != other.currency:
             raise CurrencyMismatchError(self.currency, other.currency)
 
@@ -112,39 +110,39 @@ class Money:
         # amounts (even if differently quantized before normalization) match.
         return hash((self.currency, self.amount))
 
-    def __lt__(self, other: "Money") -> bool:
+    def __lt__(self, other: Money) -> bool:
         if not isinstance(other, Money):
             return NotImplemented
         self._require_same_currency(other)
         return self.amount < other.amount
 
-    def __le__(self, other: "Money") -> bool:
+    def __le__(self, other: Money) -> bool:
         if not isinstance(other, Money):
             return NotImplemented
         self._require_same_currency(other)
         return self.amount <= other.amount
 
-    def __gt__(self, other: "Money") -> bool:
+    def __gt__(self, other: Money) -> bool:
         if not isinstance(other, Money):
             return NotImplemented
         self._require_same_currency(other)
         return self.amount > other.amount
 
-    def __ge__(self, other: "Money") -> bool:
+    def __ge__(self, other: Money) -> bool:
         if not isinstance(other, Money):
             return NotImplemented
         self._require_same_currency(other)
         return self.amount >= other.amount
 
     # -- arithmetic (add/subtract/scale) --------------------------------------
-    def __add__(self, other: "Money") -> "Money":
+    def __add__(self, other: Money) -> Money:
         if not isinstance(other, Money):
             return NotImplemented
         # Result re-canonicalised to the shared currency's precision.
         self._require_same_currency(other)
         return Money(self.amount + other.amount, self.currency)
 
-    def __radd__(self, other: object) -> "Money":
+    def __radd__(self, other: object) -> Money:
         # Enables sum([Money, Money, ...]).
         if other == 0:  # sum() starts at 0
             return self
@@ -152,33 +150,31 @@ class Money:
             return other + self
         return NotImplemented  # type: ignore[return-value]
 
-    def __sub__(self, other: "Money") -> "Money":
+    def __sub__(self, other: Money) -> Money:
         if not isinstance(other, Money):
             return NotImplemented
         self._require_same_currency(other)
         return Money(self.amount - other.amount, self.currency)
 
-    def __neg__(self) -> "Money":
+    def __neg__(self) -> Money:
         return Money(-self.amount, self.currency)
 
-    def __pos__(self) -> "Money":
+    def __pos__(self) -> Money:
         return Money(+self.amount, self.currency)
 
-    def __abs__(self) -> "Money":
+    def __abs__(self) -> Money:
         return Money(abs(self.amount), self.currency)
 
-    def __mul__(self, factor: Decimal | int) -> "Money":
+    def __mul__(self, factor: Decimal | int) -> Money:
         if isinstance(factor, float):
-            raise TypeError(
-                "Money __mul__ requires a Decimal or int factor, never float."
-            )
+            raise TypeError("Money __mul__ requires a Decimal or int factor, never float.")
         if not isinstance(factor, (Decimal, int, bool)):
             return NotImplemented  # type: ignore[return-value]
         if isinstance(factor, bool):
             raise TypeError("Money cannot be multiplied by a bool.")
         return Money(self.amount * Decimal(factor), self.currency)
 
-    def __rmul__(self, factor: Decimal | int) -> "Money":
+    def __rmul__(self, factor: Decimal | int) -> Money:
         return self.__mul__(factor)
 
     # -- predicates / representation ------------------------------------------

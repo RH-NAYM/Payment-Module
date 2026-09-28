@@ -4,6 +4,7 @@ Covers acceptance criterion #2 ("all named scenarios exist as reusable
 fixtures/functions") and #4 (registering ``MockProvider`` requires no changes to
 any business service — it just goes through ``ProviderRegistry``).
 """
+
 from __future__ import annotations
 
 from payment_core.domain.enums import PaymentStatus

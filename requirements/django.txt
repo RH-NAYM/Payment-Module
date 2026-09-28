@@ -7,7 +7,7 @@ psycopg2-binary==2.9.13
 # Transitive, pinned so the resolved set is reproducible.
 asgiref==3.12.1
 sqlparse==0.6.0
-typing-extensions==4.15.0
+typing-extensions==4.16.0
 
 # NOT pinned here, and deliberately absent: Celery. The worker is optional
 # (django_gateway/workers imports it lazily), so a deployment that does not run

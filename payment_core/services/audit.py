@@ -31,12 +31,14 @@ Properties enforced here
 
 Framework-free: stdlib + ``payment_core`` only.
 """
+
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 from uuid import UUID, uuid4
 
 from payment_core.domain.audit_event import AuditEvent
@@ -57,7 +59,7 @@ logger = logging.getLogger(__name__)
 # A ContextVar, not a thread-local: the FastAPI side is async, so one thread serves
 # many concurrent requests and a thread-local would attribute one tenant's action to
 # another.
-_context: ContextVar["AuditContext | None"] = ContextVar("audit_context", default=None)
+_context: ContextVar[AuditContext | None] = ContextVar("audit_context", default=None)
 
 
 @dataclass(frozen=True)
@@ -82,7 +84,7 @@ class AuditContext:
     ip_address: str | None = None
     user_agent: str | None = None
 
-    def merged(self, **overrides: Any) -> "AuditContext":
+    def merged(self, **overrides: Any) -> AuditContext:
         from dataclasses import replace
 
         return replace(self, **{k: v for k, v in overrides.items() if v is not None})
@@ -189,9 +191,7 @@ class AuditService:
             correlation_id=ctx.correlation_id,
         )
 
-    def write(
-        self, txn: object, tenant_id: UUID, event: AuditEvent
-    ) -> AuditEvent:
+    def write(self, txn: object, tenant_id: UUID, event: AuditEvent) -> AuditEvent:
         """Append ``event`` through the repository.
 
         Raises if no repository was supplied: silently discarding an audit write
@@ -204,9 +204,7 @@ class AuditService:
             )
         return self._repository.append(txn, tenant_id, event)
 
-    def record_and_write(
-        self, txn: object, tenant_id: UUID, **kwargs: Any
-    ) -> AuditEvent:
+    def record_and_write(self, txn: object, tenant_id: UUID, **kwargs: Any) -> AuditEvent:
         """Build and append in one step, inside the caller's transaction."""
         event = self.record(**kwargs)
         return self.write(txn, tenant_id, event)
@@ -226,7 +224,7 @@ class AuditService:
         """
         try:
             return self.record_and_write(txn, tenant_id, **kwargs)
-        except Exception as error:  # noqa: BLE001 - logged, deliberately contained
+        except Exception as error:
             logger.error(
                 "audit_write_failed",
                 extra={
@@ -310,9 +308,7 @@ class AuditService:
             result="repaired" if repaired else "flagged",
             details={
                 "verdict": verdict,
-                "provider_state": getattr(
-                    provider_state, "value", str(provider_state)
-                )
+                "provider_state": getattr(provider_state, "value", str(provider_state))
                 if provider_state is not None
                 else "unknown",
             },

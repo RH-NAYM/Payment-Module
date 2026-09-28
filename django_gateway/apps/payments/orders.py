@@ -4,15 +4,15 @@ The Django half of the same contract the FastAPI gateway implements. The contrac
 itself — what a trusted order is, which states are payable, and the errors — lives
 in :mod:`payment_core.contracts.checkout`; only the ORM query is here.
 """
+
 from __future__ import annotations
 
 from decimal import Decimal
 from uuid import UUID
 
+from django_gateway.apps.payments.models import Order as OrmOrder
 from payment_core.contracts.checkout import OrderNotFoundError, TrustedOrder
 from payment_core.money import Money
-
-from django_gateway.apps.payments.models import Order as OrmOrder
 
 __all__ = ["DjangoOrderRepository"]
 
@@ -26,11 +26,7 @@ class DjangoOrderRepository:
         The tenant is part of the query, not a check afterwards, so another
         tenant's order is simply not found.
         """
-        row = (
-            OrmOrder.objects.using(txn)
-            .filter(id=order_id, tenant_id=tenant_id)
-            .first()
-        )
+        row = OrmOrder.objects.using(txn).filter(id=order_id, tenant_id=tenant_id).first()
         if row is None:
             raise OrderNotFoundError(order_id)
         return TrustedOrder(

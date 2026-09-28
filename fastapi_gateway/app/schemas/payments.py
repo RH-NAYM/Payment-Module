@@ -15,6 +15,7 @@ deliberately has **no amount field**. The amount, currency, customer and merchan
 are derived server-side from the referenced order. A client that could post its
 own final amount could buy a laptop for one taka.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -25,17 +26,17 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 __all__ = [
-    "MoneyOut",
     "CreatePaymentRequest",
-    "PaymentOut",
-    "PaymentListOut",
     "CreateRefundRequest",
-    "RefundOut",
-    "WebhookAck",
-    "ReconciliationRequest",
-    "ReconciliationReportOut",
     "ErrorOut",
     "HealthOut",
+    "MoneyOut",
+    "PaymentListOut",
+    "PaymentOut",
+    "ReconciliationReportOut",
+    "ReconciliationRequest",
+    "RefundOut",
+    "WebhookAck",
 ]
 
 
@@ -56,13 +57,13 @@ class MoneyOut(_Strict):
     """Money on the wire: a decimal string plus an explicit currency."""
 
     amount: str = Field(
-        description="Decimal amount as a string, e.g. \"100.00\". Never a float.",
+        description='Decimal amount as a string, e.g. "100.00". Never a float.',
         examples=["100.00"],
     )
     currency: str = Field(min_length=3, max_length=3, examples=["BDT"])
 
     @classmethod
-    def of(cls, money) -> "MoneyOut":
+    def of(cls, money) -> MoneyOut:
         return cls(amount=str(money.amount), currency=money.currency)
 
 
@@ -202,9 +203,7 @@ class RefundOut(_Strict):
     amount: MoneyOut
     reason: str | None = None
     provider_refund_id: str | None = None
-    payment_status: str = Field(
-        description="The payment's state after this refund was applied."
-    )
+    payment_status: str = Field(description="The payment's state after this refund was applied.")
     created_at: datetime
 
 
@@ -241,9 +240,7 @@ class ReconciliationRequest(_Strict):
         le=86_400,
         description="Override the configured staleness threshold for this run.",
     )
-    limit: int | None = Field(
-        default=None, ge=1, le=10_000, description="Override the batch size."
-    )
+    limit: int | None = Field(default=None, ge=1, le=10_000, description="Override the batch size.")
 
 
 class ReconciliationOutcomeOut(_Strict):

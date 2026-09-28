@@ -20,6 +20,7 @@ The rules the table encodes:
 * **Codes are stable**; clients branch on ``code``, so messages stay free to
   improve.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -52,7 +53,7 @@ from payment_core.services.replay_protection import ReplayProtectionError
 from payment_core.services.repository_workflows import PaymentNotFoundError
 from payment_core.services.retry_engine import RetryBudgetExhausted, UnsafeRetryError
 
-__all__ = ["ErrorMapping", "ERROR_MAP", "map_exception", "GENERIC_500"]
+__all__ = ["ERROR_MAP", "GENERIC_500", "ErrorMapping", "map_exception"]
 
 
 @dataclass(frozen=True)
@@ -76,12 +77,8 @@ ERROR_MAP: dict[type[BaseException], ErrorMapping] = {
     CrossTenantAccessError: ErrorMapping(
         404, "resource.not_found", "The requested resource does not exist."
     ),
-    TenantContextRequiredError: ErrorMapping(
-        401, "auth.required", "Authentication is required."
-    ),
-    AuthenticationError: ErrorMapping(
-        401, "auth.invalid_credentials", "Authentication failed."
-    ),
+    TenantContextRequiredError: ErrorMapping(401, "auth.required", "Authentication is required."),
+    AuthenticationError: ErrorMapping(401, "auth.invalid_credentials", "Authentication failed."),
     RateLimitExceeded: ErrorMapping(
         429, "rate_limit.exceeded", "Too many requests. Please retry later."
     ),
@@ -104,9 +101,7 @@ ERROR_MAP: dict[type[BaseException], ErrorMapping] = {
     RefundNotAllowedError: ErrorMapping(409, "refund.not_allowed"),
     MissingIdempotencyKeyError: ErrorMapping(400, "idempotency.key_required"),
     # --- checkout (§65) -----------------------------------------------
-    OrderNotFoundError: ErrorMapping(
-        404, "order.not_found", "The requested order does not exist."
-    ),
+    OrderNotFoundError: ErrorMapping(404, "order.not_found", "The requested order does not exist."),
     OrderNotPayableError: ErrorMapping(
         409, "order.not_payable", "This order cannot be paid for in its current state."
     ),

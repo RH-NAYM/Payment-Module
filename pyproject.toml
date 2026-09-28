@@ -1,0 +1,111 @@
+# Tooling configuration for the payment gateway (Task 20, §50/§51/§52).
+#
+# There is no build-system table on purpose: this repository is deployed as two
+# applications (see the Dockerfiles), not published as a distribution. The file
+# exists to give ruff and mypy a single, version-controlled configuration so the
+# CI gates and a developer's local run cannot disagree.
+
+[tool.ruff]
+# 100 rather than the default 88. The domain code carries long, explicit names
+# (``provider_status_to_payment_status``, ``InvalidStateTransitionError``) and
+# keyword-only call sites; at 88 those wrap so aggressively that the money-moving
+# logic gets harder to read, which is the opposite of the point.
+line-length = 100
+target-version = "py311"
+extend-exclude = [
+    ".venv",
+    "fastapi_gateway/alembic/versions",
+    "django_gateway/apps/*/migrations",
+]
+
+[tool.ruff.lint]
+select = [
+    "F",    # pyflakes: unused/undefined names — catches dead code and typos
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "I",    # import sorting
+    "UP",   # pyupgrade
+    "B",    # bugbear: real bug patterns (mutable defaults, bare asserts in prod paths)
+    "C4",   # comprehension clarity
+    "DTZ",  # naive datetimes — a payment ledger must never store a tz-naive timestamp
+    "S",    # bandit security rules (§48)
+    "RUF",
+]
+ignore = [
+    "E501",    # line length is the formatter's job, not a lint error
+    "B008",    # FastAPI's Depends() in defaults is the framework's idiom
+    "RUF012",  # ClassVar annotations on domain constants add noise without safety here
+    # `class X(str, Enum)` is deliberate and must not become `StrEnum`. These values are
+    # written to PostgreSQL columns, provider payloads and JSON responses; `str, Enum`
+    # gives `str(x) == "ClassName.MEMBER"` while `.value` stays the wire value, so every
+    # serialization site is forced to say `.value` explicitly. StrEnum would make a bare
+    # f-string silently produce the wire value too, and a future mistake there would
+    # write a subtly different string into the ledger.
+    "UP042",
+    # `__all__` is grouped by concept (domain / services / errors) to mirror the module
+    # layout, which reads better than one alphabetical list.
+    "RUF022",
+    "RUF023",
+    # En dashes and arrows in prose docstrings are intentional typography, not typos.
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, use fixed test secrets, and construct deliberately-bad input.
+"**/tests/**" = ["S101", "S105", "S106", "S107", "S311", "DTZ001", "DTZ005"]
+"tests/**" = ["S101", "S105", "S106", "S107", "S311", "DTZ001", "DTZ005"]
+"conftest.py" = ["F401"]
+# Alembic's env.py must mutate sys.path before importing the app's metadata.
+"fastapi_gateway/alembic/env.py" = ["E402"]
+# Django settings must define DJANGO_SETTINGS-dependent values before importing the
+# modules that read them, so those imports cannot sit at the top of the file.
+"django_gateway/config/settings.py" = ["E402"]
+# These tests deliberately shell out to `sys.executable` with a fixed argv to prove the
+# core imports cleanly in a *fresh* interpreter; there is no untrusted input involved.
+"payment_core/tests/domain/test_domain_package.py" = ["S603"]
+"payment_core/tests/security/test_security.py" = ["S603"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["payment_core", "fastapi_gateway", "django_gateway"]
+
+[tool.ruff.format]
+docstring-code-format = false
+
+# ---------------------------------------------------------------------------
+# mypy (§51)
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.11"
+files = ["payment_core", "fastapi_gateway", "django_gateway", "scripts"]
+exclude = '(^|/)(\.venv|alembic/versions|migrations)/'
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+no_implicit_optional = true
+strict_equality = true
+check_untyped_defs = true
+# `Any` is not banned outright but must be deliberate: the repository ports pass a
+# framework transaction handle (`txn`) through untyped by design, which is the
+# documented framework-independence boundary in docs/DEPENDENCY_RULES.md.
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+
+# The core is the code that moves money; it is held to a stricter standard than
+# the gateways, which are thin adapters over it.
+[[tool.mypy.overrides]]
+module = "payment_core.*"
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+# Test modules build deliberately partial fakes and call things wrongly on purpose.
+[[tool.mypy.overrides]]
+module = ["payment_core.tests.*", "fastapi_gateway.tests.*", "django_gateway.tests.*", "tests.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = false
+
+# Third-party packages that ship no type information.
+[[tool.mypy.overrides]]
+module = ["psycopg2.*", "celery.*", "arq.*", "alembic.*"]
+ignore_missing_imports = true

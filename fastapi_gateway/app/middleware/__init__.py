@@ -15,33 +15,35 @@ Order matters and is enforced by how they are installed in
 None of these contain business logic; they establish and enforce the Task 15
 contracts.
 """
+
 from __future__ import annotations
 
 import logging
 import re
 import time
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from payment_core.security.auth import AuthenticationError, SignedRequest
-from payment_core.security.rate_limit import (
-    EndpointCategory,
-    RateLimitExceeded,
-    RequestIdentity,
+from fastapi_gateway.app.core.errors import map_exception
+from fastapi_gateway.app.infrastructure.http.client import (
+    new_correlation_id,
+    set_correlation_id,
 )
-from payment_core.security.rbac import Actor, Role
-from payment_core.security.tenancy import TenantContext
-
 from payment_core.contracts.api_v1 import (
     PUBLIC_PATH_PREFIXES,
     category_for_path,
     is_public_path,
 )
-
-from fastapi_gateway.app.core.errors import map_exception
+from payment_core.security.auth import AuthenticationError, SignedRequest
+from payment_core.security.rate_limit import (
+    RateLimitExceeded,
+    RequestIdentity,
+)
+from payment_core.security.rbac import Actor, Role
+from payment_core.security.tenancy import TenantContext
 from payment_core.services.audit import AuditContext, audit_context
 from payment_core.services.observability import (
     LogContext,
@@ -51,16 +53,11 @@ from payment_core.services.observability import (
     observe_duration,
 )
 
-from fastapi_gateway.app.infrastructure.http.client import (
-    new_correlation_id,
-    set_correlation_id,
-)
-
 __all__ = [
-    "CorrelationIdMiddleware",
-    "AuthenticationMiddleware",
-    "RateLimitMiddleware",
     "CORRELATION_HEADER",
+    "AuthenticationMiddleware",
+    "CorrelationIdMiddleware",
+    "RateLimitMiddleware",
 ]
 
 logger = logging.getLogger(__name__)
@@ -83,9 +80,7 @@ class CorrelationIdMiddleware(BaseHTTPMiddleware):
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         supplied = request.headers.get(CORRELATION_HEADER, "")
-        cleaned = "".join(ch for ch in supplied if ch.isalnum() or ch in "-_")[
-            : self.MAX_LENGTH
-        ]
+        cleaned = "".join(ch for ch in supplied if ch.isalnum() or ch in "-_")[: self.MAX_LENGTH]
         cid = cleaned or new_correlation_id()
         request.state.correlation_id = cid
         token = set_correlation_id(cid)
@@ -96,10 +91,9 @@ class CorrelationIdMiddleware(BaseHTTPMiddleware):
             # HTTP — carries the same correlation id without anyone threading it
             # through. observe_duration records the request latency either way,
             # including when the handler raises.
-            with log_context(
-                LogContext(request_id=cid, correlation_id=cid)
-            ), observe_duration(
-                MetricName.HTTP_REQUEST_MS, attributes={"path": request.url.path}
+            with (
+                log_context(LogContext(request_id=cid, correlation_id=cid)),
+                observe_duration(MetricName.HTTP_REQUEST_MS, attributes={"path": request.url.path}),
             ):
                 response = await call_next(request)
                 response.headers[CORRELATION_HEADER] = cid
@@ -165,17 +159,18 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
         # The audit context is established from the *verified* credential, so every
         # audit row written downstream is attributed correctly without each service
         # being handed the actor.
-        with audit_context(
-            AuditContext(
-                actor_id=actor.actor_id,
-                tenant_id=actor.tenant_id,
-                correlation_id=cid,
-                request_id=cid,
-                ip_address=request.client.host if request.client else None,
-                user_agent=request.headers.get("User-Agent"),
-            )
-        ), log_context(
-            tenant_id=str(actor.tenant_id) if actor.tenant_id else None
+        with (
+            audit_context(
+                AuditContext(
+                    actor_id=actor.actor_id,
+                    tenant_id=actor.tenant_id,
+                    correlation_id=cid,
+                    request_id=cid,
+                    ip_address=request.client.host if request.client else None,
+                    user_agent=request.headers.get("User-Agent"),
+                )
+            ),
+            log_context(tenant_id=str(actor.tenant_id) if actor.tenant_id else None),
         ):
             return await call_next(request)
 
@@ -251,9 +246,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         try:
             self._limiter_factory(request).enforce(category, identity)
         except RateLimitExceeded as error:
-            metrics.add(
-                MetricName.RATE_LIMITED, attributes={"category": category.value}
-            )
+            metrics.add(MetricName.RATE_LIMITED, attributes={"category": category.value})
             response = _error_response(request, error)
             response.headers["Retry-After"] = str(error.retry_after_seconds)
             return response
@@ -282,8 +275,7 @@ def _endpoint_key(request: Request) -> str:
     if template:
         return template
     segments = [
-        "{id}" if _ID_SEGMENT.match(segment) else segment
-        for segment in request.url.path.split("/")
+        "{id}" if _ID_SEGMENT.match(segment) else segment for segment in request.url.path.split("/")
     ]
     return "/".join(segments)
 

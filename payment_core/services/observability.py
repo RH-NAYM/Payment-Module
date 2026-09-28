@@ -32,33 +32,35 @@ everything collected, which is what the readiness/metrics endpoints serve and wh
 the tests assert against. Wiring an exporter is a configuration change, not a code
 change to the call sites.
 """
+
 from __future__ import annotations
 
 import json
 import logging
 import threading
 import time
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Iterator, Mapping
+from typing import Any
 
 from payment_core.domain.clock import utcnow
 from payment_core.security.redaction import redact_mapping, redact_text
 
 __all__ = [
     "LOG_FIELDS",
-    "JsonFormatter",
-    "LogContext",
-    "log_context",
-    "current_log_context",
-    "configure_logging",
-    "Metrics",
-    "MetricName",
-    "metrics",
-    "observe_duration",
     "HealthReport",
     "HealthStatus",
+    "JsonFormatter",
+    "LogContext",
+    "MetricName",
+    "Metrics",
+    "configure_logging",
+    "current_log_context",
+    "log_context",
+    "metrics",
+    "observe_duration",
 ]
 
 # ---------------------------------------------------------------------------
@@ -99,17 +101,13 @@ class LogContext:
     transaction_id: str | None = None
     provider: str | None = None
 
-    def merged(self, **overrides: Any) -> "LogContext":
+    def merged(self, **overrides: Any) -> LogContext:
         from dataclasses import replace
 
         return replace(self, **{k: v for k, v in overrides.items() if v is not None})
 
     def as_fields(self) -> dict[str, str]:
-        return {
-            name: str(value)
-            for name, value in vars(self).items()
-            if value is not None
-        }
+        return {name: str(value) for name, value in vars(self).items() if value is not None}
 
 
 # A ContextVar, so concurrent async requests never inherit each other's ids.
@@ -129,9 +127,7 @@ class log_context:
 
     def __init__(self, context: LogContext | None = None, **overrides: Any) -> None:
         base = current_log_context()
-        self._context = (context or base).merged(**overrides) if overrides else (
-            context or base
-        )
+        self._context = (context or base).merged(**overrides) if overrides else (context or base)
         if context is not None and not overrides:
             self._context = base.merged(**context.as_fields())
         self._token = None
@@ -151,10 +147,29 @@ class log_context:
 #: ``LogRecord`` attributes that are plumbing rather than content.
 _RESERVED = frozenset(
     {
-        "args", "asctime", "created", "exc_info", "exc_text", "filename", "funcName",
-        "levelname", "levelno", "lineno", "module", "msecs", "message", "msg", "name",
-        "pathname", "process", "processName", "relativeCreated", "stack_info",
-        "taskName", "thread", "threadName",
+        "args",
+        "asctime",
+        "created",
+        "exc_info",
+        "exc_text",
+        "filename",
+        "funcName",
+        "levelname",
+        "levelno",
+        "lineno",
+        "module",
+        "msecs",
+        "message",
+        "msg",
+        "name",
+        "pathname",
+        "process",
+        "processName",
+        "relativeCreated",
+        "stack_info",
+        "taskName",
+        "thread",
+        "threadName",
     }
 )
 
@@ -340,24 +355,18 @@ class Metrics:
         self._histograms: dict[tuple, _Histogram] = {}
         self._lock = threading.Lock()
 
-    def add(
-        self, name: str, value: float = 1, attributes: Mapping[str, Any] | None = None
-    ) -> None:
+    def add(self, name: str, value: float = 1, attributes: Mapping[str, Any] | None = None) -> None:
         """Increment a counter (OTel ``Counter.add``)."""
         with self._lock:
             key = _key(name, attributes)
             self._counters[key] = self._counters.get(key, 0) + value
 
-    def set(
-        self, name: str, value: float, attributes: Mapping[str, Any] | None = None
-    ) -> None:
+    def set(self, name: str, value: float, attributes: Mapping[str, Any] | None = None) -> None:
         """Set a gauge (OTel observable gauge)."""
         with self._lock:
             self._gauges[_key(name, attributes)] = value
 
-    def record(
-        self, name: str, value: float, attributes: Mapping[str, Any] | None = None
-    ) -> None:
+    def record(self, name: str, value: float, attributes: Mapping[str, Any] | None = None) -> None:
         """Record a histogram observation (OTel ``Histogram.record``)."""
         with self._lock:
             key = _key(name, attributes)
@@ -400,9 +409,7 @@ class Metrics:
             return {
                 "counters": {_render(k): v for k, v in self._counters.items()},
                 "gauges": {_render(k): v for k, v in self._gauges.items()},
-                "histograms": {
-                    _render(k): h.as_dict() for k, h in self._histograms.items()
-                },
+                "histograms": {_render(k): h.as_dict() for k, h in self._histograms.items()},
             }
 
     def reset(self) -> None:
@@ -484,7 +491,7 @@ class HealthReport:
         return self.status == HealthStatus.OK
 
     @classmethod
-    def from_checks(cls, checks: Mapping[str, str]) -> "HealthReport":
+    def from_checks(cls, checks: Mapping[str, str]) -> HealthReport:
         """Aggregate: any failure fails readiness; any degradation degrades it."""
         values = set(checks.values())
         if HealthStatus.FAILING in values:

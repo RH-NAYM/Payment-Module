@@ -16,6 +16,7 @@ and that are easy to get wrong:
 * the adapters wire correctly into the Task 12 pipeline and the registry, proven
   with the Task 11 ``MockProvider`` standing in for a real one.
 """
+
 from __future__ import annotations
 
 import inspect
@@ -68,9 +69,7 @@ CARD_ADAPTERS = (VisaProvider, MastercardProvider)
 WALLET_ADAPTERS = (BkashProvider, NagadProvider, RocketProvider, UpayProvider)
 
 AMOUNT = Money(Decimal("100.00"), "BDT")
-PROVIDER_PACKAGE = pathlib.Path(
-    inspect.getfile(BkashProvider)
-).resolve().parents[1]
+PROVIDER_PACKAGE = pathlib.Path(inspect.getfile(BkashProvider)).resolve().parents[1]
 
 
 def _configured(cls):
@@ -84,9 +83,7 @@ def _configured(cls):
         provider=cls.NAME,
         environment=Environment.SANDBOX,
         base_url="https://sandbox.invalid/",
-        credentials={
-            name: "test-value" for name in instance.config.required_credentials
-        },
+        credentials=dict.fromkeys(instance.config.required_credentials, "test-value"),
         required_credentials=instance.config.required_credentials,
     )
     return cls(config=config)
@@ -267,14 +264,10 @@ class NoFabricationTests(unittest.TestCase):
         offenders: list[str] = []
         for cls in REAL_ADAPTERS:
             path = pathlib.Path(inspect.getfile(cls))
-            for number, line in enumerate(
-                path.read_text(encoding="utf-8").splitlines(), start=1
-            ):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
                 for match in suspicious.finditer(line):
                     offenders.append(f"{path.name}:{number}: {match.group(0)}")
-        self.assertFalse(
-            offenders, "invented provider endpoints found:\n" + "\n".join(offenders)
-        )
+        self.assertFalse(offenders, "invented provider endpoints found:\n" + "\n".join(offenders))
 
     def test_no_adapter_ships_a_credential_value(self):
         for cls in REAL_ADAPTERS:
@@ -319,13 +312,9 @@ class NoFabricationTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8").lower().replace("\n", " ")
             for sentence in re.split(r"(?<=[.;:])\s+", text):
                 for phrase in claims:
-                    if phrase in sentence and not any(
-                        denial in sentence for denial in denials
-                    ):
+                    if phrase in sentence and not any(denial in sentence for denial in denials):
                         offenders.append(f"{path.name}: {sentence.strip()[:120]!r}")
-        self.assertFalse(
-            offenders, "compliance claims found:\n" + "\n".join(offenders)
-        )
+        self.assertFalse(offenders, "compliance claims found:\n" + "\n".join(offenders))
 
     def test_the_card_adapters_do_carry_an_explicit_disclaimer(self):
         """The flip side: the compliance limitation must be stated, not merely absent."""
@@ -375,15 +364,15 @@ class PciArchitectureTests(unittest.TestCase):
         for path in PROVIDER_PACKAGE.rglob("*.py"):
             if path.name == "cards.py":
                 continue  # its deny-list legitimately names the fields
-            for number, line in enumerate(
-                path.read_text(encoding="utf-8").splitlines(), start=1
-            ):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
                 match = assignment.match(line)
                 if not match:
                     continue
                 normalized = re.sub(r"[\s_\-.]+", "", match.group("name")).lower()
                 if normalized in FORBIDDEN_CARD_FIELDS:
-                    offenders.append(f"{path.relative_to(PROVIDER_PACKAGE)}:{number}: {line.strip()}")
+                    offenders.append(
+                        f"{path.relative_to(PROVIDER_PACKAGE)}:{number}: {line.strip()}"
+                    )
         self.assertFalse(
             offenders,
             "a cardholder-data field is assigned somewhere in the provider "
@@ -459,9 +448,7 @@ class PciArchitectureTests(unittest.TestCase):
         self.assertEqual(reference.brand, CardBrand.VISA)
         self.assertEqual(reference.display, "Visa •••• 4242")
         with self.assertRaises(CardDataRejected):
-            VisaProvider.token_reference(
-                token="tok_abc", metadata={"cvv": "123"}
-            )
+            VisaProvider.token_reference(token="tok_abc", metadata={"cvv": "123"})
 
     def test_last_four_must_be_exactly_four_digits(self):
         """A longer value would mean a PAN was passed. Refuse it."""
@@ -547,16 +534,13 @@ class PipelineWiringTests(unittest.TestCase):
         from payment_core.domain.clock import utcnow
         from payment_core.domain.enums import PaymentStatus
         from payment_core.services.reconciliation import (
-            MismatchKind,
             ReconciliationConfig,
             ReconciliationEngine,
         )
         from payment_core.tests.fakes import FakeStore, FakeUnitOfWork
 
         store = FakeStore()
-        stuck = make_payment(
-            amount=AMOUNT, provider_payment_id="p-1", status=PaymentStatus.PENDING
-        )
+        stuck = make_payment(amount=AMOUNT, provider_payment_id="p-1", status=PaymentStatus.PENDING)
         object.__setattr__(stuck, "updated_at", utcnow() - timedelta(hours=2))
         store.seed_payment(stuck)
 
@@ -569,9 +553,7 @@ class PipelineWiringTests(unittest.TestCase):
         self.assertEqual(report.scanned, 1)
         # It must not repair anything: there is no verified provider answer.
         self.assertEqual(report.repaired, ())
-        self.assertEqual(
-            store.payments[stuck.payment_id].status, PaymentStatus.PENDING
-        )
+        self.assertEqual(store.payments[stuck.payment_id].status, PaymentStatus.PENDING)
 
 
 if __name__ == "__main__":

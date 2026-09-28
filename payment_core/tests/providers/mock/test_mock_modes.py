@@ -5,6 +5,7 @@ deterministic outcome. This is acceptance criterion #1 ("all 10 simulation modes
 are implemented and individually tested") — every mode is exercised, none is
 merely theoretically possible.
 """
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -93,7 +94,9 @@ def test_mode_refund_full():
     response = provider.create_payment(_req(mode=SimulationMode.SUCCESS, idem="rf"))
     created = provider.get_payment(response.provider_payment_id)
     payment = Payment(
-        payment_id=uuid4(), merchant_id=uuid4(), amount=created.amount,
+        payment_id=uuid4(),
+        merchant_id=uuid4(),
+        amount=created.amount,
         status=PaymentStatus.COMPLETED,
         provider_payment_id=response.provider_payment_id,
     )
@@ -107,7 +110,9 @@ def test_mode_refund_partial():
     response = provider.create_payment(_req(mode=SimulationMode.SUCCESS, idem="rp"))
     created = provider.get_payment(response.provider_payment_id)
     payment = Payment(
-        payment_id=uuid4(), merchant_id=uuid4(), amount=created.amount,
+        payment_id=uuid4(),
+        merchant_id=uuid4(),
+        amount=created.amount,
         status=PaymentStatus.COMPLETED,
         provider_payment_id=response.provider_payment_id,
     )

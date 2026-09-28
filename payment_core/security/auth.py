@@ -31,6 +31,7 @@ This module is deliberately dependency-free (no PyJWT), because ``payment_core``
 takes no third-party runtime dependencies. The JWT implementation is the standard
 compact serialization with HMAC-SHA256 — no invented crypto.
 """
+
 from __future__ import annotations
 
 import base64
@@ -40,10 +41,10 @@ import json
 import secrets
 import threading
 import time
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Callable, Iterable, Mapping
-from uuid import UUID, uuid4
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from payment_core.domain.clock import utcnow
 from payment_core.security.hmac_signing import sign as hmac_sign
@@ -51,26 +52,26 @@ from payment_core.security.hmac_signing import verify as hmac_verify
 from payment_core.security.rbac import Actor, Permission, Role
 
 __all__ = [
-    "AuthenticationError",
-    "TokenExpiredError",
-    "TokenRevokedError",
-    "InvalidTokenError",
-    "SignatureVerificationError",
-    "StaleRequestError",
-    "ReplayedNonceError",
-    "UnknownApiKeyError",
-    "TokenClaims",
-    "JwtService",
     "ApiKeyRecord",
     "ApiKeyStore",
-    "InMemoryApiKeyStore",
-    "NonceStore",
-    "InMemoryNonceStore",
-    "SignedRequest",
+    "AuthenticationError",
     "HmacRequestAuthenticator",
+    "InMemoryApiKeyStore",
+    "InMemoryNonceStore",
+    "InvalidTokenError",
+    "JwtService",
+    "NonceStore",
+    "ReplayedNonceError",
+    "SignatureVerificationError",
+    "SignedRequest",
+    "StaleRequestError",
+    "TokenClaims",
+    "TokenExpiredError",
+    "TokenRevokedError",
+    "UnknownApiKeyError",
     "canonical_request",
-    "hash_api_key",
     "generate_api_key",
+    "hash_api_key",
 ]
 
 
@@ -251,9 +252,7 @@ class JwtService:
             "exp": int(expires.timestamp()),
             "jti": claims.jti,
         }
-        signing_input = (
-            f"{_b64url_encode(_json(header))}.{_b64url_encode(_json(payload))}"
-        )
+        signing_input = f"{_b64url_encode(_json(header))}.{_b64url_encode(_json(payload))}"
         signature = hmac.new(
             self._keys[self._active_key_id],
             signing_input.encode("ascii"),
@@ -277,7 +276,7 @@ class JwtService:
             header = json.loads(_b64url_decode(header_b64))
             payload = json.loads(_b64url_decode(payload_b64))
             signature = _b64url_decode(signature_b64)
-        except Exception as exc:  # noqa: BLE001 - converted, never swallowed
+        except Exception as exc:
             raise InvalidTokenError("token header/payload is not valid base64url JSON") from exc
 
         # The key id may be read from the header (it names a secret, it is not a
@@ -305,7 +304,7 @@ class JwtService:
             raise InvalidTokenError("token has no usable exp claim")
         if now.timestamp() > expiry + leeway:
             raise TokenExpiredError(
-                f"token expired at {datetime.fromtimestamp(expiry, tz=timezone.utc).isoformat()}"
+                f"token expired at {datetime.fromtimestamp(expiry, tz=UTC).isoformat()}"
             )
         not_before = payload.get("nbf")
         if isinstance(not_before, (int, float)) and now.timestamp() + leeway < not_before:
@@ -327,8 +326,8 @@ class JwtService:
             subject=str(payload.get("sub") or ""),
             tenant_id=UUID(tenant_raw) if tenant_raw else None,
             roles=roles,
-            issued_at=datetime.fromtimestamp(payload.get("iat", 0), tz=timezone.utc),
-            expires_at=datetime.fromtimestamp(expiry, tz=timezone.utc),
+            issued_at=datetime.fromtimestamp(payload.get("iat", 0), tz=UTC),
+            expires_at=datetime.fromtimestamp(expiry, tz=UTC),
             jti=str(jti or ""),
             scopes=scopes,
         )
@@ -418,8 +417,7 @@ class ApiKeyRecord:
     def __post_init__(self) -> None:
         if len(self.secret_hash) != 64:
             raise ValueError(
-                "secret_hash must be a SHA-256 hex digest — store the hash, "
-                "never the key itself"
+                "secret_hash must be a SHA-256 hex digest — store the hash, never the key itself"
             )
 
     def to_actor(self) -> Actor:
@@ -569,9 +567,7 @@ class HmacRequestAuthenticator:
 
     def sign_request(self, request: SignedRequest, secret: str) -> str:
         """Produce the signature a client would send. Used by tests and clients."""
-        return hmac_sign(
-            canonical_request(request), secret.encode("utf-8"), key_id=request.key_id
-        )
+        return hmac_sign(canonical_request(request), secret.encode("utf-8"), key_id=request.key_id)
 
     def authenticate(self, request: SignedRequest) -> Actor:
         """Verify a signed request and return the authenticated :class:`Actor`.
@@ -645,15 +641,13 @@ def _parse_timestamp(value: str) -> datetime:
     if not text:
         raise StaleRequestError(float("inf"), 0)
     if text.isdigit():
-        return datetime.fromtimestamp(int(text), tz=timezone.utc)
+        return datetime.fromtimestamp(int(text), tz=UTC)
     if text.upper().endswith("Z"):
         text = text[:-1] + "+00:00"
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError as exc:
-        raise SignatureVerificationError(
-            f"unparseable request timestamp: {value!r}"
-        ) from exc
+        raise SignatureVerificationError(f"unparseable request timestamp: {value!r}") from exc
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
     return parsed

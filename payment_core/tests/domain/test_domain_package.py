@@ -31,9 +31,7 @@ ALL_ENTITIES = [
 ]
 
 # Repo root so a fresh subprocess can resolve the `payment_core` package.
-REPO_ROOT = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "..")
-)
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 FORBIDDEN_ROOTS = {
     "fastapi",

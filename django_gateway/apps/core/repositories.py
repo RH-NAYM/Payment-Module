@@ -1,19 +1,20 @@
 """Django ORM repository for idempotency records (Task 10)."""
+
 from __future__ import annotations
 
+from datetime import UTC
 from uuid import UUID
 
 from django.db import IntegrityError
-
-from payment_core.domain.idempotency_record import IdempotencyRecord
-from payment_core.exceptions import IdempotencyConflictError
-from payment_core.services.idempotent_operations import IdempotentOperation
 
 from django_gateway.apps.core.models import IdempotencyRecord as OrmIdempotencyRecord
 from django_gateway.apps.repository_mappers import (
     idem_record_to_orm,
     orm_to_idem_record,
 )
+from payment_core.domain.idempotency_record import IdempotencyRecord
+from payment_core.exceptions import IdempotencyConflictError
+from payment_core.services.idempotent_operations import IdempotentOperation
 
 
 class DjangoIdempotencyRepository:
@@ -58,7 +59,7 @@ class DjangoIdempotencyRepository:
         operation: IdempotentOperation,
         result_ref: str,
     ) -> None:
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         OrmIdempotencyRecord.objects.using(txn).filter(
             tenant_id=tenant_id,
@@ -69,5 +70,5 @@ class DjangoIdempotencyRepository:
             state="COMPLETED",
             result_ref=result_ref,
             entity_id=UUID(result_ref),
-            completed_at=datetime.now(timezone.utc),
+            completed_at=datetime.now(UTC),
         )

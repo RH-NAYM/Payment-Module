@@ -33,27 +33,28 @@ promise is worse than one whose limits are understood.
 
 Framework-free: stdlib only, no Redis client.
 """
+
 from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Callable, Iterable, Mapping
 from uuid import UUID
 
 __all__ = [
+    "DEFAULT_PROFILE",
     "Dimension",
     "EndpointCategory",
-    "RateLimitRule",
+    "InMemoryRateLimiterBackend",
+    "RateLimitBackend",
     "RateLimitConfig",
     "RateLimitDecision",
     "RateLimitExceeded",
-    "RateLimitBackend",
-    "InMemoryRateLimiterBackend",
+    "RateLimitRule",
     "RateLimiter",
     "RequestIdentity",
-    "DEFAULT_PROFILE",
 ]
 
 
@@ -181,9 +182,7 @@ class RateLimitConfig:
     rules: Mapping[EndpointCategory, RateLimitRule] = field(
         default_factory=lambda: dict(DEFAULT_PROFILE)
     )
-    overrides: Mapping[tuple[UUID, EndpointCategory], RateLimitRule] = field(
-        default_factory=dict
-    )
+    overrides: Mapping[tuple[UUID, EndpointCategory], RateLimitRule] = field(default_factory=dict)
     enabled: bool = True
 
     def rule_for(
@@ -196,9 +195,7 @@ class RateLimitConfig:
                 return override
         return self.rules.get(category)
 
-    def with_rule(
-        self, category: EndpointCategory, rule: RateLimitRule
-    ) -> "RateLimitConfig":
+    def with_rule(self, category: EndpointCategory, rule: RateLimitRule) -> RateLimitConfig:
         """Return a copy with ``category``'s rule replaced."""
         rules = dict(self.rules)
         rules[category] = rule
@@ -206,7 +203,7 @@ class RateLimitConfig:
 
     def with_override(
         self, tenant_id: UUID, category: EndpointCategory, rule: RateLimitRule
-    ) -> "RateLimitConfig":
+    ) -> RateLimitConfig:
         """Return a copy with a per-tenant override added."""
         overrides = dict(self.overrides)
         overrides[(tenant_id, category)] = rule
@@ -315,7 +312,7 @@ class InMemoryRateLimiterBackend(RateLimitBackend):
             count, expires = entry
             count += 1
             self._counters[key] = (count, expires)
-            return count, max(1, int(round(expires - now)))
+            return count, max(1, round(expires - now))
 
     def reset(self, key: str) -> None:
         with self._guard:
@@ -346,9 +343,7 @@ class RateLimiter:
     def config(self) -> RateLimitConfig:
         return self._config
 
-    def bucket_key(
-        self, rule: RateLimitRule, identity: RequestIdentity
-    ) -> str:
+    def bucket_key(self, rule: RateLimitRule, identity: RequestIdentity) -> str:
         """The counter key: the rule's name plus its dimensions' values.
 
         Only the dimensions the rule names appear, so two rules over the same
@@ -359,9 +354,7 @@ class RateLimiter:
             parts.append(f"{dimension.value}={identity.value_for(dimension)}")
         return "ratelimit:" + "|".join(parts)
 
-    def check(
-        self, category: EndpointCategory, identity: RequestIdentity
-    ) -> RateLimitDecision:
+    def check(self, category: EndpointCategory, identity: RequestIdentity) -> RateLimitDecision:
         """Count this request and decide whether it is allowed.
 
         A category with no configured rule is allowed — an unconfigured limit is
@@ -385,9 +378,7 @@ class RateLimiter:
             retry_after_seconds=0 if allowed else reset_in,
         )
 
-    def enforce(
-        self, category: EndpointCategory, identity: RequestIdentity
-    ) -> RateLimitDecision:
+    def enforce(self, category: EndpointCategory, identity: RequestIdentity) -> RateLimitDecision:
         """Like :meth:`check`, but raises :exc:`RateLimitExceeded` when over.
 
         The enforcement path for middleware: it cannot be forgotten the way an

@@ -4,6 +4,7 @@ Mirrors the FastAPI coverage: payment creation, retrieval (including cross-tenan
 rejection), refunds, webhook ingestion, and the RBAC-protected reconciliation
 trigger — proving the same ``payment_core`` drives both frameworks.
 """
+
 from __future__ import annotations
 
 import json
@@ -31,9 +32,7 @@ def _post(harness, path, body, **extra):
 
 
 def _create_payment(harness, **overrides):
-    order = overrides.pop("order", None) or harness.orders.add(
-        tenant_id=harness.tenant_id
-    )
+    order = overrides.pop("order", None) or harness.orders.add(tenant_id=harness.tenant_id)
     body = {
         "order_id": str(order.order_id),
         "provider": "mock",
@@ -162,9 +161,7 @@ class TestPayments:
     def test_get_returns_the_payment(self, harness):
         created, _ = _create_payment(harness)
         payment_id = created.json()["payment_id"]
-        response = harness.client.get(
-            f"/api/v1/payments/{payment_id}", **harness.auth()
-        )
+        response = harness.client.get(f"/api/v1/payments/{payment_id}", **harness.auth())
         assert response.status_code == 200
         assert response.json()["payment_id"] == payment_id
 
@@ -175,13 +172,9 @@ class TestPayments:
 
     def test_reading_another_tenants_payment_is_404_and_leaks_nothing(self, harness):
         foreign = harness.store.seed_payment(
-            make_payment(
-                merchant_id=uuid4(), amount=AMOUNT, status=PaymentStatus.COMPLETED
-            )
+            make_payment(merchant_id=uuid4(), amount=AMOUNT, status=PaymentStatus.COMPLETED)
         )
-        response = harness.client.get(
-            f"/api/v1/payments/{foreign.payment_id}", **harness.auth()
-        )
+        response = harness.client.get(f"/api/v1/payments/{foreign.payment_id}", **harness.auth())
         assert response.status_code == 404, "must not be 403 — that confirms existence"
         assert response.json()["code"] == "resource.not_found"
         assert "tenant" not in response.content.decode().lower()
@@ -260,9 +253,7 @@ class TestRefunds:
             **harness.auth(),
         )
         assert response.status_code == 201
-        assert (
-            response.json()["payment_status"] == PaymentStatus.PARTIALLY_REFUNDED.value
-        )
+        assert response.json()["payment_status"] == PaymentStatus.PARTIALLY_REFUNDED.value
 
     def test_over_refund_is_rejected_by_the_core_rule(self, harness):
         payment = self._completed_payment(harness)
@@ -326,9 +317,7 @@ class TestRefunds:
 
     def test_refunding_another_tenants_payment_is_404(self, harness):
         foreign = harness.store.seed_payment(
-            make_payment(
-                merchant_id=uuid4(), amount=AMOUNT, status=PaymentStatus.COMPLETED
-            )
+            make_payment(merchant_id=uuid4(), amount=AMOUNT, status=PaymentStatus.COMPLETED)
         )
         response = _post(
             harness,
@@ -345,9 +334,7 @@ class TestRefunds:
 
 class TestWebhooks:
     def _deliver(self, harness, provider_payment_id, *, signature=None):
-        webhook = harness.provider.emit_webhook(
-            provider_payment_id, timestamp=_now_iso()
-        )
+        webhook = harness.provider.emit_webhook(provider_payment_id, timestamp=_now_iso())
         return harness.client.post(
             "/api/v1/webhooks/mock",
             data=json.dumps(
@@ -383,14 +370,10 @@ class TestWebhooks:
 
     def test_a_tampered_signature_is_rejected_without_changing_state(self, harness):
         create, payment = self._pending(harness)
-        response = self._deliver(
-            harness, create.provider_payment_id, signature="forged"
-        )
+        response = self._deliver(harness, create.provider_payment_id, signature="forged")
         assert response.status_code == 200, "a provider is ACKed, not 4xx'd"
         assert response.json()["status"] == "REJECTED"
-        assert (
-            harness.store.payments[payment.payment_id].status == PaymentStatus.PENDING
-        )
+        assert harness.store.payments[payment.payment_id].status == PaymentStatus.PENDING
 
     def test_a_duplicate_delivery_is_reported_as_duplicate(self, harness):
         create, _ = self._pending(harness)
@@ -449,9 +432,7 @@ class TestReconciliationEndpoint:
         )
         assert response.status_code == 200, response.content
         assert response.json()["repaired"] == 1
-        assert (
-            harness.store.payments[stuck.payment_id].status == PaymentStatus.COMPLETED
-        )
+        assert harness.store.payments[stuck.payment_id].status == PaymentStatus.COMPLETED
 
 
 class TestCeleryTasks:
@@ -460,9 +441,8 @@ class TestCeleryTasks:
     def test_reconcile_task_is_idempotent_on_retry(self, harness):
         from datetime import timedelta
 
-        from payment_core.domain.clock import utcnow
-
         from django_gateway.workers import reconcile
+        from payment_core.domain.clock import utcnow
 
         create = harness.seed_provider_payment()
         stuck = make_payment(
@@ -497,9 +477,8 @@ class TestCeleryTasks:
     def test_reconcile_reports_needs_review_separately(self, harness):
         from datetime import timedelta
 
-        from payment_core.domain.clock import utcnow
-
         from django_gateway.workers import reconcile
+        from payment_core.domain.clock import utcnow
 
         create = harness.seed_provider_payment(amount=AMOUNT)
         # Local disagrees with the provider about the amount: never auto-resolved.
@@ -515,10 +494,7 @@ class TestCeleryTasks:
         summary = reconcile()
         assert summary["needs_review"] == 1
         assert summary["repaired"] == 0
-        assert (
-            harness.store.payments[mismatched.payment_id].status
-            == PaymentStatus.PENDING
-        )
+        assert harness.store.payments[mismatched.payment_id].status == PaymentStatus.PENDING
 
     def test_celery_retries_are_disabled_in_favour_of_the_retry_engine(self):
         """Celery must not retry a money-moving task on a schedule of its own."""
@@ -533,8 +509,7 @@ class TestCeleryTasks:
         settings = get_gateway_settings()
         assert 0 < settings.CELERY_TASK_SOFT_TIME_LIMIT_SECONDS
         assert (
-            settings.CELERY_TASK_SOFT_TIME_LIMIT_SECONDS
-            <= settings.CELERY_TASK_TIME_LIMIT_SECONDS
+            settings.CELERY_TASK_SOFT_TIME_LIMIT_SECONDS <= settings.CELERY_TASK_TIME_LIMIT_SECONDS
         )
 
     def test_dead_letter_is_recorded_not_retried(self, harness, caplog):
@@ -549,9 +524,7 @@ class TestCeleryTasks:
                 detail="provider unreachable after 3 attempts",
                 reference="refund-1",
             )
-        assert any(
-            record.message == "operation_dead_lettered" for record in caplog.records
-        )
+        assert any(record.message == "operation_dead_lettered" for record in caplog.records)
 
 
 class TestConfiguration:
@@ -571,8 +544,9 @@ class TestConfiguration:
         from django_gateway.config.gateway_settings import GatewaySettings
 
         with pytest.raises(ValueError):
-            GatewaySettings(CELERY_TASK_TIME_LIMIT_SECONDS=1,
-                            CELERY_TASK_SOFT_TIME_LIMIT_SECONDS=60)
+            GatewaySettings(
+                CELERY_TASK_TIME_LIMIT_SECONDS=1, CELERY_TASK_SOFT_TIME_LIMIT_SECONDS=60
+            )
 
     def test_no_hardcoded_secret_in_the_gateway_package(self):
         import pathlib
@@ -586,9 +560,7 @@ class TestConfiguration:
         for path in root.rglob("*.py"):
             if "tests" in path.parts or "migrations" in path.parts:
                 continue
-            for number, line in enumerate(
-                path.read_text(encoding="utf-8").splitlines(), start=1
-            ):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
                 stripped = line.strip()
                 if stripped.startswith("#"):
                     continue

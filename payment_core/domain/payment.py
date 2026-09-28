@@ -69,7 +69,5 @@ class Payment:
             raise TypeError("Payment.amount must be Money, never a bare number")
         if self.amount.amount <= 0:
             raise ValueError("Payment.amount must be positive")
-        if self.previous_status is not None and not isinstance(
-            self.previous_status, PaymentStatus
-        ):
+        if self.previous_status is not None and not isinstance(self.previous_status, PaymentStatus):
             raise TypeError("previous_status must be a PaymentStatus or None")

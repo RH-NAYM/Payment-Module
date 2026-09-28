@@ -1,4 +1,5 @@
 """Django app config for the core (cross-cutting) app (Task 09)."""
+
 from django.apps import AppConfig
 
 

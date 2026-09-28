@@ -16,6 +16,7 @@ file) — never hardcoded, never environment-specific in source. The rules:
   here, so Tasks 12/13/15's configurable services get real configuration rather
   than their library defaults.
 """
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -123,23 +124,17 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _check_retry_bounds(self) -> "Settings":
+    def _check_retry_bounds(self) -> Settings:
         if self.RETRY_MAX_DELAY_SECONDS < self.RETRY_BASE_DELAY_SECONDS:
-            raise ValueError(
-                "RETRY_MAX_DELAY_SECONDS must be >= RETRY_BASE_DELAY_SECONDS"
-            )
+            raise ValueError("RETRY_MAX_DELAY_SECONDS must be >= RETRY_BASE_DELAY_SECONDS")
         if self.HTTP_MAX_KEEPALIVE_CONNECTIONS > self.HTTP_MAX_CONNECTIONS:
-            raise ValueError(
-                "HTTP_MAX_KEEPALIVE_CONNECTIONS cannot exceed HTTP_MAX_CONNECTIONS"
-            )
+            raise ValueError("HTTP_MAX_KEEPALIVE_CONNECTIONS cannot exceed HTTP_MAX_CONNECTIONS")
         return self
 
     # -- derived views --------------------------------------------------
     @property
     def enabled_providers(self) -> tuple[str, ...]:
-        return tuple(
-            name.strip() for name in self.ENABLED_PROVIDERS.split(",") if name.strip()
-        )
+        return tuple(name.strip() for name in self.ENABLED_PROVIDERS.split(",") if name.strip())
 
     @property
     def is_production(self) -> bool:
@@ -162,9 +157,7 @@ class Settings(BaseSettings):
         if not self.is_production:
             return
         missing = [
-            name
-            for name in ("JWT_SIGNING_KEY", "ENCRYPTION_KEY")
-            if not getattr(self, name)
+            name for name in ("JWT_SIGNING_KEY", "ENCRYPTION_KEY") if not getattr(self, name)
         ]
         if missing:
             raise RuntimeError(
@@ -174,9 +167,7 @@ class Settings(BaseSettings):
                 "no default."
             )
         if len(self.JWT_SIGNING_KEY.encode()) < 32:
-            raise RuntimeError(
-                "JWT_SIGNING_KEY must be at least 32 bytes for HMAC-SHA256."
-            )
+            raise RuntimeError("JWT_SIGNING_KEY must be at least 32 bytes for HMAC-SHA256.")
 
 
 @lru_cache(maxsize=1)

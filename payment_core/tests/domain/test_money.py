@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import FrozenInstanceError
-from decimal import Decimal, ROUND_HALF_EVEN
+from decimal import ROUND_HALF_EVEN, Decimal
 
 from payment_core.money import (
     Currency,
@@ -52,7 +52,7 @@ class PrecisionEnforcementTest(unittest.TestCase):
 
     def test_rejects_float_literal(self) -> None:
         with self.assertRaises(TypeError):
-            Money(10.50, "BDT")  # noqa - intentional negative test
+            Money(10.50, "BDT")
 
     def test_rejects_bare_int_and_bool(self) -> None:
         with self.assertRaises(TypeError):
@@ -71,9 +71,7 @@ class PrecisionEnforcementTest(unittest.TestCase):
             m.amount = Decimal("2.00")  # type: ignore[misc]
 
     def test_from_str_is_the_explicit_string_conversion_path(self) -> None:
-        self.assertEqual(
-            Money.from_str("100.50", "BDT"), Money(Decimal("100.50"), "BDT")
-        )
+        self.assertEqual(Money.from_str("100.50", "BDT"), Money(Decimal("100.50"), "BDT"))
 
 
 class ArithmeticTest(unittest.TestCase):
@@ -185,13 +183,13 @@ class CurrencyMismatchTest(unittest.TestCase):
                     if op == "==":
                         a == b  # noqa: B015
                     elif op == "lt":
-                        a < b  # type: ignore[operator]
+                        a < b  # noqa: B015  # the comparison itself is what must raise
                     elif op == "le":
-                        a <= b  # type: ignore[operator]
+                        a <= b  # noqa: B015  # the comparison itself is what must raise
                     elif op == "gt":
-                        a > b  # type: ignore[operator]
+                        a > b  # noqa: B015  # the comparison itself is what must raise
                     else:
-                        a >= b  # type: ignore[operator]
+                        a >= b  # noqa: B015  # the comparison itself is what must raise
 
     def test_error_carries_currencies(self) -> None:
         try:
@@ -201,6 +199,8 @@ class CurrencyMismatchTest(unittest.TestCase):
             self.assertEqual(exc.right, "USD")
         else:  # pragma: no cover
             self.fail("expected CurrencyMismatchError")
+
+
 class CurrencyRegistryTest(unittest.TestCase):
     def test_seeded_currencies_have_expected_precision(self) -> None:
         for code in ("BDT", "USD", "EUR", "GBP"):

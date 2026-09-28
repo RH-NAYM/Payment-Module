@@ -19,6 +19,7 @@ configuration models and DTOs, and raise ``NotImplementedError`` with
 because no official documentation or sandbox credentials are available in this
 environment. See ``docs/09_PROVIDER_INTEGRATION.md``.
 """
+
 from __future__ import annotations
 
 from payment_core.providers.registry import (
@@ -28,12 +29,12 @@ from payment_core.providers.registry import (
 )
 
 __all__ = [
-    "ProviderRegistry",
-    "ProviderNameError",
-    "UnknownProviderError",
     "ADAPTER_PATHS",
-    "load_adapter",
+    "ProviderNameError",
+    "ProviderRegistry",
+    "UnknownProviderError",
     "default_registry",
+    "load_adapter",
 ]
 
 #: Registry name → ``module:class`` for every adapter shipped with the platform.

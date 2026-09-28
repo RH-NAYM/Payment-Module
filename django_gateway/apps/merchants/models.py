@@ -4,12 +4,13 @@ Logical schema source: ``docs/05_ERD.md``. Every tenant-scoped ({T}) table
 carries a ``tenant_id`` FK + index — the structural basis for Task 15
 isolation. Mirrors the SQLAlchemy models on the FastAPI side.
 """
+
 from __future__ import annotations
 
 import uuid
 
 from django.db import models
-from django.db.models import Index, UniqueConstraint
+from django.db.models import UniqueConstraint
 from django.db.models.functions import Now
 
 NOW = Now()

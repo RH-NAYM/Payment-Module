@@ -4,6 +4,7 @@ Paths are identical to ``docs/07_API.md`` so one client library can talk to eith
 deployment. The prefix is configurable through ``API_PREFIX`` for parity with the
 FastAPI settings, but the default is ``/api/v1``.
 """
+
 from django.contrib import admin
 from django.urls import path
 

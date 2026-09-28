@@ -1,12 +1,13 @@
 """Reconciliation model: ``reconciliation_records``. {T}, append-only."""
+
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 
 from django.db import models
 from django.db.models import CheckConstraint, Index
 from django.db.models.functions import Now
-from decimal import Decimal
 
 from django_gateway.apps.core.models import Currency
 from django_gateway.apps.merchants.models import Tenant

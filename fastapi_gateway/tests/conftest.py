@@ -6,6 +6,7 @@ without PostgreSQL. What is *not* faked is the thing under test: the real
 middleware, the real dependency wiring, the real ``payment_core`` services, and
 the real error mapping all run.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,17 +15,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-
-from payment_core.money import Money
-from payment_core.providers.mock import MockCreatePaymentRequest, MockProvider, SimulationMode
-from payment_core.security.auth import hash_api_key
-from payment_core.security.rbac import Role
-from payment_core.security.tenancy import TenantContext
-from payment_core.tests.fakes import (
-    FakeStore,
-    FakeUnitOfWork,
-    InMemoryIdempotencyService,
-)
 
 from fastapi_gateway.app.core.settings import Settings
 from fastapi_gateway.app.dependencies import (
@@ -36,6 +26,16 @@ from fastapi_gateway.app.repositories.orders import (
     OrderNotFoundError,
     OrderNotPayableError,
     TrustedOrder,
+)
+from payment_core.money import Money
+from payment_core.providers.mock import MockCreatePaymentRequest, MockProvider, SimulationMode
+from payment_core.security.auth import hash_api_key
+from payment_core.security.rbac import Role
+from payment_core.security.tenancy import TenantContext
+from payment_core.tests.fakes import (
+    FakeStore,
+    FakeUnitOfWork,
+    InMemoryIdempotencyService,
 )
 
 AMOUNT = Money(Decimal("100.00"), "BDT")
@@ -133,7 +133,7 @@ def harness() -> Harness:
     app.state.idempotency_service = InMemoryIdempotencyService()
     app.state.webhook_tenant_id = tenant_id
 
-    app.dependency_overrides[get_uow_factory] = lambda: (lambda: FakeUnitOfWork(store))
+    app.dependency_overrides[get_uow_factory] = lambda: lambda: FakeUnitOfWork(store)
     app.dependency_overrides[get_order_repository] = lambda: orders
 
     from fastapi_gateway.app.dependencies import get_jwt_service

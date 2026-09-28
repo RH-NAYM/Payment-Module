@@ -26,24 +26,26 @@ Not a substitute for not collecting the data. Card data never enters this system
 all (see :mod:`payment_core.providers.cards`), and the card patterns here are a
 backstop against an unexpected provider payload, not a licence to accept one.
 """
+
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable, Mapping
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from payment_core.security.redact import REDACTED
 
 __all__ = [
+    "DEFAULT_RETENTION",
     "REDACTED",
-    "SENSITIVE_KEYS",
     "SECRET_VALUE_PATTERNS",
-    "redact_value",
+    "SENSITIVE_KEYS",
+    "RetentionCategory",
+    "RetentionPolicy",
+    "is_sensitive_key",
     "redact_mapping",
     "redact_text",
-    "is_sensitive_key",
-    "RetentionPolicy",
-    "RetentionCategory",
-    "DEFAULT_RETENTION",
+    "redact_value",
 ]
 
 # ---------------------------------------------------------------------------

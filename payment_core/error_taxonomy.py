@@ -9,11 +9,12 @@ retry engine reads that declaration rather than maintaining a parallel table of
 which exception types are retryable — two tables would eventually disagree, and the
 disagreement would show up as either a lost payment or a double charge.
 """
+
 from __future__ import annotations
 
 from enum import Enum
 
-__all__ = ["ErrorClass", "DEFAULT_RETRYABLE"]
+__all__ = ["DEFAULT_RETRYABLE", "ErrorClass"]
 
 
 class ErrorClass(str, Enum):

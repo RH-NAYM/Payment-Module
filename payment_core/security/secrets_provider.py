@@ -24,8 +24,9 @@ This module imports no framework and no SDK.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping, Protocol
+from typing import Protocol
 
 from payment_core.security.redact import REDACTED, redact
 
@@ -47,9 +48,7 @@ class SecretNotFoundError(Exception):
 
     def __init__(self, name: str) -> None:
         self.name = name
-        super().__init__(
-            f"Secret {name!r} was not found in any configured secret source."
-        )
+        super().__init__(f"Secret {name!r} was not found in any configured secret source.")
 
 
 class SecretRotationNotSupportedError(NotImplementedError):

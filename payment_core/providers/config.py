@@ -23,6 +23,7 @@ that the gateways, not the core, should own. The validation Pydantic would have
 provided is written out explicitly in :meth:`ProviderConfig.validate`. The gateway
 settings modules (which *do* use Pydantic) construct these.
 """
+
 from __future__ import annotations
 
 import os
@@ -118,7 +119,8 @@ class ProviderConfig:
     required_credentials: tuple[str, ...] = ()
     timeouts: TimeoutPolicy = field(default_factory=TimeoutPolicy)
     retry_policy: RetryPolicy = field(default_factory=RetryPolicy)
-    webhook_secret_name: str = "webhook_secret"
+    # The lookup *name* of the secret in the secret store, not the secret itself.
+    webhook_secret_name: str = "webhook_secret"  # noqa: S105
 
     def __post_init__(self) -> None:
         if self.environment not in (Environment.SANDBOX, Environment.PRODUCTION):
@@ -139,14 +141,10 @@ class ProviderConfig:
     def missing(self) -> tuple[str, ...]:
         """Which required settings are absent."""
         absent = [] if self.base_url else ["base_url"]
-        absent += [
-            name
-            for name in self.required_credentials
-            if not self.credentials.get(name)
-        ]
+        absent += [name for name in self.required_credentials if not self.credentials.get(name)]
         return tuple(absent)
 
-    def validate(self) -> "ProviderConfig":
+    def validate(self) -> ProviderConfig:
         """Raise :exc:`ProviderNotConfiguredError` unless fully configured."""
         absent = self.missing()
         if absent:
@@ -164,7 +162,7 @@ class ProviderConfig:
             raise ProviderNotConfiguredError(self.provider, (name,))
         return value
 
-    def with_credentials(self, **values: str) -> "ProviderConfig":
+    def with_credentials(self, **values: str) -> ProviderConfig:
         """Return a copy with additional credentials merged in."""
         merged = dict(self.credentials)
         merged.update({k: v for k, v in values.items() if v})
@@ -202,9 +200,7 @@ def config_from_env(
     """
     prefix = (prefix or provider).upper().replace("-", "_")
     names = tuple(dict.fromkeys(credential_names + required_credentials))
-    credentials = {
-        name: os.environ.get(f"{prefix}_{name.upper()}", "") for name in names
-    }
+    credentials = {name: os.environ.get(f"{prefix}_{name.upper()}", "") for name in names}
     return ProviderConfig(
         provider=provider,
         environment=os.environ.get(f"{prefix}_ENVIRONMENT", Environment.SANDBOX),

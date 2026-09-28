@@ -8,6 +8,7 @@ failure differently.
 
 This module is the thin re-export the rest of the FastAPI app imports from.
 """
+
 from __future__ import annotations
 
 from payment_core.contracts.checkout import ProviderNotEnabledError
@@ -19,9 +20,9 @@ from payment_core.contracts.http_errors import (
 )
 
 __all__ = [
-    "ErrorMapping",
     "ERROR_MAP",
-    "map_exception",
     "GENERIC_500",
+    "ErrorMapping",
     "ProviderNotEnabledError",
+    "map_exception",
 ]

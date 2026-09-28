@@ -9,6 +9,7 @@ Money columns are ``DecimalField`` -> ``NUMERIC(19,2)`` (never FLOAT/REAL).
 The cross-table ``refund.amount <= captured_amount`` rule cannot be a plain
 CHECK; it is enforced app-side in Task 14 (see docs/05_ERD.md §6).
 """
+
 from __future__ import annotations
 
 import uuid
@@ -52,6 +53,7 @@ class PaymentMethod(models.Model):
 
     def __str__(self) -> str:
         return f"{self.method_type}:{self.method_ref or ''}"
+
 
 class Order(models.Model):
     """A tenant order being paid for. {T}"""
@@ -136,9 +138,7 @@ class Payment(models.Model):
     )
     status = models.CharField(max_length=32)  # Task 04 states
     previous_status = models.CharField(max_length=32, blank=True, null=True)
-    provider_payment_id = models.CharField(
-        max_length=255, blank=True, null=True, db_index=True
-    )
+    provider_payment_id = models.CharField(max_length=255, blank=True, null=True, db_index=True)
     idempotency_key = models.CharField(max_length=128, blank=True, null=True)
     initiated_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=NOW)
@@ -219,9 +219,7 @@ class Transaction(models.Model):
         db_column="currency",
         db_index=False,
     )
-    provider_transaction_id = models.CharField(
-        max_length=255, blank=True, null=True, db_index=True
-    )
+    provider_transaction_id = models.CharField(max_length=255, blank=True, null=True, db_index=True)
     created_at = models.DateTimeField(db_default=NOW)
 
     class Meta:
@@ -363,4 +361,3 @@ class Settlement(models.Model):
 
     def __str__(self) -> str:
         return f"{self.txn_type} {self.amount}"
-

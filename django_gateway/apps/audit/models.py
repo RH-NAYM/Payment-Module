@@ -1,4 +1,5 @@
 """Audit model: ``audit_events``. {T}, strictly append-only (never soft-deleted)."""
+
 from __future__ import annotations
 
 import uuid

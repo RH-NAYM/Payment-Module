@@ -59,7 +59,7 @@ class Currency:
     Values are immutable and hashable so they can be used as mapping keys.
     """
 
-    __slots__ = ("code", "precision", "symbol", "subunit")
+    __slots__ = ("code", "precision", "subunit", "symbol")
 
     def __init__(
         self,
@@ -154,6 +154,8 @@ def currency_precision(name: str) -> int:
     hard-coded at call sites.
     """
     return currency_for(name).precision
+
+
 __all__ = [
     "Currency",
     "CurrencyError",

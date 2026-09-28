@@ -8,6 +8,7 @@ wire (§38).
 The app contains no business logic. It owns lifecycle (open and close the
 connection pool), composition, and error translation.
 """
+
 from __future__ import annotations
 
 import logging
@@ -16,15 +17,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-
-from payment_core.security.rate_limit import RateLimitExceeded
-from payment_core.services.observability import (
-    HealthReport,
-    HealthStatus,
-    MetricName,
-    configure_logging,
-    metrics,
-)
 
 from fastapi_gateway.app.api.v1 import router as v1_router
 from fastapi_gateway.app.core.errors import map_exception
@@ -45,8 +37,16 @@ from fastapi_gateway.app.middleware import (
     RateLimitMiddleware,
 )
 from fastapi_gateway.app.schemas.payments import HealthOut
+from payment_core.security.rate_limit import RateLimitExceeded
+from payment_core.services.observability import (
+    HealthReport,
+    HealthStatus,
+    MetricName,
+    configure_logging,
+    metrics,
+)
 
-__all__ = ["create_app", "app"]
+__all__ = ["app", "create_app"]
 
 logger = logging.getLogger(__name__)
 
@@ -136,15 +136,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         AuthenticationMiddleware,
         jwt_service_factory=lambda request: get_jwt_service(settings),
-        hmac_factory=lambda request: get_hmac_authenticator(
-            settings, request, _api_keys(request)
-        ),
+        hmac_factory=lambda request: get_hmac_authenticator(settings, request, _api_keys(request)),
     )
     app.add_middleware(
         RateLimitMiddleware,
-        limiter_factory=lambda request: get_rate_limiter(
-            settings, _backend(request)
-        ),
+        limiter_factory=lambda request: get_rate_limiter(settings, _backend(request)),
     )
     app.add_middleware(CorrelationIdMiddleware)
 
@@ -303,7 +299,7 @@ def _database_health() -> str:
         with session_factory() as session:
             session.execute(text("SELECT 1"))
         return HealthStatus.OK
-    except Exception:  # noqa: BLE001 - a probe reports, it does not raise
+    except Exception:
         return HealthStatus.FAILING
 
 

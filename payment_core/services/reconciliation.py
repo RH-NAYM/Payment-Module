@@ -38,42 +38,43 @@ Non-negotiables (GLOBAL_RULES, §16):
   callable; Tasks 16/17 schedule it from ARQ/Celery. This module imports no
   Celery, no ARQ, no HTTP client and no ORM.
 """
+
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Callable
 from uuid import UUID, uuid4
 
 from payment_core.domain.audit_event import AuditEvent
 from payment_core.domain.clock import utcnow
 from payment_core.domain.enums import (
-    AuditAction,
     PaymentStatus,
     ReconciliationStatus,
 )
 from payment_core.domain.payment import Payment
 from payment_core.domain.reconciliation_record import ReconciliationRecord
 from payment_core.domain.state_machine import PaymentStateMachine
-from payment_core.exceptions import InvalidStateTransitionError
+from payment_core.exceptions import InvalidStateTransitionError, ReconciliationError
 from payment_core.money import Money
 from payment_core.ports.payment_provider import Capability
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.services.audit import AuditService
-from payment_core.services.observability import MetricName, metrics as _metrics
+from payment_core.services.observability import MetricName
+from payment_core.services.observability import metrics as _metrics
 from payment_core.services.repository_workflows import execute_state_transition
 from payment_core.services.retry_engine import ErrorClass, classify_error
 
 __all__ = [
+    "DEFAULT_SCAN_STATUSES",
     "MismatchKind",
     "ProviderView",
-    "ReconciliationConfig",
-    "ReconciliationOutcome",
-    "ReconciliationEngine",
     "ReconciliationBatchReport",
+    "ReconciliationConfig",
+    "ReconciliationEngine",
+    "ReconciliationOutcome",
     "run_reconciliation_batch",
-    "DEFAULT_SCAN_STATUSES",
 ]
 
 
@@ -176,10 +177,7 @@ class ReconciliationOutcome:
     @property
     def flagged_for_review(self) -> bool:
         """True iff a record was written asking for human resolution."""
-        return (
-            self.record is not None
-            and self.record.status is ReconciliationStatus.UNRESOLVABLE
-        )
+        return self.record is not None and self.record.status is ReconciliationStatus.UNRESOLVABLE
 
 
 @dataclass(frozen=True)
@@ -204,9 +202,7 @@ class ReconciliationBatchReport:
     @property
     def deferred(self) -> tuple[ReconciliationOutcome, ...]:
         """Candidates left for the next batch (provider unreachable)."""
-        return tuple(
-            o for o in self.outcomes if o.kind is MismatchKind.PROVIDER_UNREACHABLE
-        )
+        return tuple(o for o in self.outcomes if o.kind is MismatchKind.PROVIDER_UNREACHABLE)
 
 
 def _map_status(raw: object) -> PaymentStatus | None:
@@ -367,7 +363,7 @@ class ReconciliationEngine:
             view = self.fetch_provider_view(payment)
         except NotImplementedError:
             raise
-        except Exception as error:  # noqa: BLE001 - classified, never swallowed
+        except Exception as error:
             error_class = classify_error(error)
             if error_class in (
                 ErrorClass.TRANSIENT,
@@ -412,9 +408,7 @@ class ReconciliationEngine:
 
         return self._repair(payment, view, reason)
 
-    def _repair(
-        self, payment: Payment, view: ProviderView, reason: str
-    ) -> ReconciliationOutcome:
+    def _repair(self, payment: Payment, view: ProviderView, reason: str) -> ReconciliationOutcome:
         """Apply the provider's truth under a row lock, atomically with its record.
 
         Everything here — lock, re-validate, transition, reconciliation record,
@@ -424,7 +418,14 @@ class ReconciliationEngine:
         second transition.
         """
         target = view.status
-        assert target is not None  # guaranteed by classify()
+        if target is None:
+            # classify() guarantees this, but a bare `assert` is stripped under -O and
+            # a None target would reach the state machine as a repair. This path moves
+            # a payment's status, so the invariant is checked, not assumed.
+            raise ReconciliationError(
+                "cannot repair a payment without a provider status; "
+                "classify() should have returned PROVIDER_UNKNOWN"
+            )
 
         with self._uow_factory() as uow:
             current = uow.payments.get_for_update(uow.txn, payment.payment_id)
@@ -501,9 +502,7 @@ class ReconciliationEngine:
             record = self._record_for(
                 outcome.payment, view, ReconciliationStatus.AUTO_RESOLVED, resolved=True
             )
-            stored = uow.reconciliations.append(
-                uow.txn, outcome.payment.merchant_id, record
-            )
+            stored = uow.reconciliations.append(uow.txn, outcome.payment.merchant_id, record)
             audit = self._audit_for(
                 outcome.payment,
                 ReconciliationStatus.AUTO_RESOLVED,
@@ -580,8 +579,7 @@ class ReconciliationEngine:
             internal_amount=payment.amount,
             status=status,
             payment_id=payment.payment_id,
-            provider_transaction_id=view.provider_transaction_id
-            or payment.provider_payment_id,
+            provider_transaction_id=view.provider_transaction_id or payment.provider_payment_id,
             discrepancy=(
                 None
                 if status in (ReconciliationStatus.MATCHED, ReconciliationStatus.AUTO_RESOLVED)
@@ -623,9 +621,7 @@ class ReconciliationEngine:
         return _replace(
             event,
             actor_id=self.config.actor,
-            previous_state=payment.previous_status.value
-            if payment.previous_status
-            else None,
+            previous_state=payment.previous_status.value if payment.previous_status else None,
             details=merged,
         )
 
@@ -645,7 +641,7 @@ class ReconciliationEngine:
         for payment in candidates:
             try:
                 outcomes.append(self.reconcile_payment(payment))
-            except Exception as error:  # noqa: BLE001 - recorded, never swallowed
+            except Exception as error:
                 outcomes.append(
                     ReconciliationOutcome(
                         payment_id=payment.payment_id,
@@ -654,13 +650,9 @@ class ReconciliationEngine:
                         reason=f"reconciliation raised and was skipped: {error!r}",
                     )
                 )
-        report = ReconciliationBatchReport(
-            scanned=len(candidates), outcomes=tuple(outcomes)
-        )
+        report = ReconciliationBatchReport(scanned=len(candidates), outcomes=tuple(outcomes))
         self._metrics.add(MetricName.RECONCILIATION_REPAIRED, value=len(report.repaired))
-        self._metrics.add(
-            MetricName.RECONCILIATION_NEEDS_REVIEW, value=len(report.needs_review)
-        )
+        self._metrics.add(MetricName.RECONCILIATION_NEEDS_REVIEW, value=len(report.needs_review))
         for outcome in report.outcomes:
             if outcome.kind is MismatchKind.AMOUNT_MISMATCH:
                 self._metrics.add(MetricName.RECONCILIATION_MISMATCH)

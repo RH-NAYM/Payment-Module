@@ -18,6 +18,7 @@ raised would skip the return and discard the verdict. Marking instead means the
 transaction is guaranteed to roll back at block exit while ordinary control flow
 continues — identical observable behaviour to the SQLAlchemy side.
 """
+
 from __future__ import annotations
 
 from django.db import transaction
@@ -55,7 +56,7 @@ class DjangoUnitOfWork:
             raise RuntimeError("UnitOfWork not entered; use it as a context manager")
         return self._using
 
-    def __enter__(self) -> "DjangoUnitOfWork":
+    def __enter__(self) -> DjangoUnitOfWork:
         self._atomic = transaction.atomic(using=self._using)
         self._atomic.__enter__()
         return self

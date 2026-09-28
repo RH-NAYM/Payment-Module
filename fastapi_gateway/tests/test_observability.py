@@ -5,6 +5,7 @@ that a real request through the real middleware propagates one correlation id in
 the audit trail and the log lines, that the probes behave differently from each
 other, and that a request carrying secrets leaves none of them anywhere.
 """
+
 from __future__ import annotations
 
 import io
@@ -29,7 +30,7 @@ class _CaptureLogs:
     def __init__(self) -> None:
         self.buffer = io.StringIO()
 
-    def __enter__(self) -> "_CaptureLogs":
+    def __enter__(self) -> _CaptureLogs:
         self.handler = logging.StreamHandler(self.buffer)
         self.handler.setFormatter(JsonFormatter(service="test", environment="test"))
         self.root = logging.getLogger()
@@ -56,9 +57,7 @@ class _CaptureLogs:
 
 
 class TestCorrelationPropagation:
-    def test_one_correlation_id_ties_the_response_the_logs_and_the_audit_trail(
-        self, harness
-    ):
+    def test_one_correlation_id_ties_the_response_the_logs_and_the_audit_trail(self, harness):
         order = harness.orders.add(tenant_id=harness.tenant_id)
         with _CaptureLogs() as logs:
             response = harness.client.post(
@@ -74,16 +73,12 @@ class TestCorrelationPropagation:
         assert response.headers["X-Correlation-ID"] == "trace-abc123"
 
         # …in the log lines…
-        correlated = [
-            line for line in logs.lines() if line.get("correlation_id") == "trace-abc123"
-        ]
+        correlated = [line for line in logs.lines() if line.get("correlation_id") == "trace-abc123"]
         assert correlated, logs.text
 
         # …and in the audit trail written by payment_core, which never saw the request.
         audited = [
-            event
-            for event in harness.store.audit_events
-            if event.correlation_id == "trace-abc123"
+            event for event in harness.store.audit_events if event.correlation_id == "trace-abc123"
         ]
         assert audited, "the correlation id must reach the audit rows"
 
@@ -152,9 +147,7 @@ class TestNoSecretsLeak:
         haystacks = {
             "response": response.text,
             "logs": logs.text,
-            "audit": json.dumps(
-                [dict(e.details) for e in harness.store.audit_events], default=str
-            ),
+            "audit": json.dumps([dict(e.details) for e in harness.store.audit_events], default=str),
         }
         for where, haystack in haystacks.items():
             for secret in SECRETS:
@@ -245,15 +238,15 @@ class TestMetricsEndpoint:
     def test_request_latency_is_recorded(self, harness):
         harness.client.get("/health")
         snapshot = harness.client.get("/metrics", headers=harness.auth()).json()
-        assert any(
-            MetricName.HTTP_REQUEST_MS in key for key in snapshot["histograms"]
-        ), snapshot["histograms"]
+        assert any(MetricName.HTTP_REQUEST_MS in key for key in snapshot["histograms"]), snapshot[
+            "histograms"
+        ]
 
     def test_a_webhook_rejection_is_counted(self, harness):
-        from payment_core.tests.providers.mock.scenarios import make_payment
+        from decimal import Decimal
 
         from payment_core.money import Money
-        from decimal import Decimal
+        from payment_core.tests.providers.mock.scenarios import make_payment
 
         create = harness.seed_provider_payment()
         harness.store.seed_payment(
@@ -264,9 +257,7 @@ class TestMetricsEndpoint:
                 status=PaymentStatus.PENDING,
             )
         )
-        before = metrics.counter(
-            MetricName.WEBHOOK_REJECTED, {"provider": "mock"}
-        )
+        before = metrics.counter(MetricName.WEBHOOK_REJECTED, {"provider": "mock"})
         webhook = harness.provider.emit_webhook(create.provider_payment_id)
         harness.client.post(
             "/api/v1/webhooks/mock",
@@ -278,10 +269,7 @@ class TestMetricsEndpoint:
             },
             headers={"X-Signature": "forged", "X-Timestamp": webhook.timestamp},
         )
-        assert (
-            metrics.counter(MetricName.WEBHOOK_REJECTED, {"provider": "mock"})
-            == before + 1
-        )
+        assert metrics.counter(MetricName.WEBHOOK_REJECTED, {"provider": "mock"}) == before + 1
 
     def test_a_refund_rejection_is_counted(self, harness):
         from decimal import Decimal

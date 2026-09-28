@@ -11,13 +11,15 @@ Unit of Work and the Task 11 mock provider. Django has no dependency-injection
 container, so an explicit registry is the idiomatic equivalent of FastAPI's
 ``dependency_overrides`` — not a copy of it.
 """
+
 from __future__ import annotations
 
 import secrets
 import threading
+from collections.abc import Callable
 from datetime import timedelta
-from typing import Callable
 
+from django_gateway.config.gateway_settings import GatewaySettings, get_gateway_settings
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.security.auth import (
     ApiKeyStore,
@@ -42,29 +44,27 @@ from payment_core.services.replay_protection import ReplayProtection
 from payment_core.services.retry_engine import RetryEngine, RetryPolicy
 from payment_core.services.webhook_pipeline import WebhookPipeline
 
-from django_gateway.config.gateway_settings import GatewaySettings, get_gateway_settings
-
 __all__ = [
-    "set_provider",
+    "build_hmac_authenticator",
+    "build_jwt_service",
+    "build_rate_limit_config",
+    "build_rate_limiter",
+    "build_reconciliation_config",
+    "build_refund_service",
+    "build_retry_policy",
+    "build_webhook_pipeline",
+    "get_idempotency_service",
+    "get_order_repository",
     "get_provider",
-    "set_unit_of_work_factory",
     "get_unit_of_work_factory",
+    "get_webhook_tenant_id",
+    "reset_registry",
     "scoped_unit_of_work_factory",
     "set_idempotency_service",
-    "get_idempotency_service",
     "set_order_repository",
-    "get_order_repository",
+    "set_provider",
+    "set_unit_of_work_factory",
     "set_webhook_tenant_id",
-    "get_webhook_tenant_id",
-    "build_jwt_service",
-    "build_hmac_authenticator",
-    "build_rate_limiter",
-    "build_rate_limit_config",
-    "build_retry_policy",
-    "build_refund_service",
-    "build_webhook_pipeline",
-    "build_reconciliation_config",
-    "reset_registry",
 ]
 
 _lock = threading.Lock()
@@ -289,9 +289,7 @@ def get_rate_limit_backend() -> RateLimitBackend:
 
 
 def build_rate_limiter(settings: GatewaySettings | None = None) -> RateLimiter:
-    return RateLimiter(
-        backend=get_rate_limit_backend(), config=build_rate_limit_config(settings)
-    )
+    return RateLimiter(backend=get_rate_limit_backend(), config=build_rate_limit_config(settings))
 
 
 def build_retry_policy(settings: GatewaySettings | None = None) -> RetryPolicy:

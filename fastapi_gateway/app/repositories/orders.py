@@ -5,6 +5,7 @@ The *contract* — what a trusted order is, which states are payable, and the er
 gateway. What is genuinely framework-specific, and therefore all that lives here,
 is the SQLAlchemy query.
 """
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -12,6 +13,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from fastapi_gateway.app.infrastructure.db.models import Order as OrmOrder
 from payment_core.contracts.checkout import (
     OrderNotFoundError,
     OrderNotPayableError,
@@ -19,13 +21,11 @@ from payment_core.contracts.checkout import (
 )
 from payment_core.money import Money
 
-from fastapi_gateway.app.infrastructure.db.models import Order as OrmOrder
-
 __all__ = [
-    "SqlAlchemyOrderRepository",
-    "TrustedOrder",
     "OrderNotFoundError",
     "OrderNotPayableError",
+    "SqlAlchemyOrderRepository",
+    "TrustedOrder",
 ]
 
 
@@ -40,9 +40,7 @@ class SqlAlchemyOrderRepository:
         "someone else's order" from "no such order", which is the point.
         """
         row = txn.scalars(
-            select(OrmOrder).where(
-                OrmOrder.id == order_id, OrmOrder.tenant_id == tenant_id
-            )
+            select(OrmOrder).where(OrmOrder.id == order_id, OrmOrder.tenant_id == tenant_id)
         ).first()
         if row is None:
             raise OrderNotFoundError(order_id)

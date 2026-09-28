@@ -26,13 +26,13 @@ from payment_core.money.currency import (
 from payment_core.money.money import Money
 
 __all__ = [
-    "Money",
     "Currency",
     "CurrencyError",
     "CurrencyMismatchError",
+    "Money",
+    "MoneyBreakdown",
     "UnknownCurrencyError",
     "currency_for",
     "currency_precision",
     "register_currency",
-    "MoneyBreakdown",
 ]

@@ -3,12 +3,13 @@
 Logical schema source: ``docs/05_ERD.md``. Mirrors the SQLAlchemy models in
 ``fastapi_gateway/app/infrastructure/db/models.py``.
 """
+
 from __future__ import annotations
 
 import uuid
 
 from django.db import models
-from django.db.models import CheckConstraint, Index, UniqueConstraint
+from django.db.models import Index, UniqueConstraint
 from django.db.models.functions import Now
 
 from django_gateway.apps.core.fields import FixedCharField

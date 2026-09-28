@@ -4,6 +4,7 @@ Wraps one SQLAlchemy :class:`Session` (one DB transaction) and exposes every
 repository implementation plus ``txn`` / ``commit`` / ``rollback`` so the
 shared ``payment_core`` workflows run identically on this framework.
 """
+
 from __future__ import annotations
 
 from sqlalchemy.orm import Session
@@ -40,7 +41,7 @@ class SqlAlchemyUnitOfWork:
             raise RuntimeError("UnitOfWork not entered; use it as a context manager")
         return self._session
 
-    def __enter__(self) -> "SqlAlchemyUnitOfWork":
+    def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
         return self
 

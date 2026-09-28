@@ -22,10 +22,12 @@ exposes ``commit()`` / ``rollback()`` so the shared workflows in
 ``payment_core.services.repository_workflows`` run identically on both
 frameworks (GLOBAL_RULES: no duplicated business logic).
 """
+
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
-from typing import TYPE_CHECKING, Iterable, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from uuid import UUID
 
 from payment_core.domain.audit_event import AuditEvent
@@ -41,14 +43,14 @@ if TYPE_CHECKING:  # pragma: no cover - import-time only
     from payment_core.services.idempotent_operations import IdempotentOperation
 
 __all__ = [
-    "PaymentRepository",
-    "TransactionRepository",
-    "RefundRepository",
-    "IdempotencyRepository",
-    "WebhookEventRepository",
-    "ReconciliationRecordRepository",
     "AuditEventRepository",
+    "IdempotencyRepository",
+    "PaymentRepository",
+    "ReconciliationRecordRepository",
+    "RefundRepository",
+    "TransactionRepository",
     "UnitOfWork",
+    "WebhookEventRepository",
 ]
 
 
@@ -70,9 +72,7 @@ class PaymentRepository(Protocol):
         self, txn, tenant_id: UUID, idempotency_key: str
     ) -> Payment | None: ...
 
-    def get_by_provider_payment_id(
-        self, txn, provider_payment_id: str
-    ) -> Payment | None:
+    def get_by_provider_payment_id(self, txn, provider_payment_id: str) -> Payment | None:
         """Fetch a payment by the provider's identifier.
 
         Used by the webhook pipeline (Task 12) to resolve which local payment a
@@ -91,7 +91,7 @@ class PaymentRepository(Protocol):
     def find_stale(
         self,
         txn,
-        statuses: "Iterable[PaymentStatus]",
+        statuses: Iterable[PaymentStatus],
         older_than: datetime,
         *,
         tenant_id: UUID | None = None,
@@ -120,11 +120,34 @@ class TransactionRepository(Protocol):
 
 @runtime_checkable
 class RefundRepository(Protocol):
-    """Persistence for refunds."""
+    """Persistence for refunds.
+
+    The full set the Task 14 refund service actually calls. ``list_for_payment``
+    and ``save`` are part of the contract, not conveniences: the refund ceiling is
+    computed from every prior refund on the payment, so an adapter that omits
+    ``list_for_payment`` cannot enforce it, and one that omits ``save`` cannot
+    record the provider's answer to a refund it already created.
+    """
 
     def get(self, txn, refund_id: UUID) -> Refund | None: ...
 
     def create(self, txn, refund: Refund) -> Refund: ...
+
+    def save(self, txn, refund: Refund) -> Refund:
+        """Persist a lifecycle change (status / provider refund id) on an existing
+        refund. Must raise
+        :class:`payment_core.exceptions.RefundNotFoundError` when the refund does
+        not exist, rather than silently inserting one.
+        """
+        ...
+
+    def list_for_payment(self, txn, payment_id: UUID) -> list[Refund]:
+        """Every refund recorded against a payment — the refund ceiling's input set."""
+        ...
+
+    def get_by_idempotency_key(self, txn, tenant_id: UUID, idempotency_key: str) -> Refund | None:
+        """The refund a previous request with this key already created, if any."""
+        ...
 
 
 @runtime_checkable
@@ -175,9 +198,7 @@ class WebhookEventRepository(Protocol):
 
     def append(self, txn, tenant_id: UUID, event: WebhookEvent) -> WebhookEvent: ...
 
-    def get_by_provider_event_id(
-        self, txn, provider_event_id: str
-    ) -> WebhookEvent | None:
+    def get_by_provider_event_id(self, txn, provider_event_id: str) -> WebhookEvent | None:
         """Used for replay/dedup checks (Task 12)."""
         ...
 
@@ -244,7 +265,7 @@ class UnitOfWork(Protocol):
     audit_events: AuditEventRepository
     reconciliations: ReconciliationRecordRepository
 
-    def __enter__(self) -> "UnitOfWork": ...
+    def __enter__(self) -> UnitOfWork: ...
     def __exit__(self, exc_type, exc_value, traceback) -> None: ...
     def commit(self) -> None: ...
     def rollback(self) -> None: ...

@@ -27,15 +27,17 @@ guaranteed once instead of re-argued per provider:
 The client is provider-agnostic: it knows nothing about bKash or Nagad. Adapters
 (Task 18) pass their own URLs, headers and bodies.
 """
+
 from __future__ import annotations
 
 import logging
 import math
 import time
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -50,6 +52,7 @@ from payment_core.services.retry_engine import (
 )
 
 __all__ = [
+    "SENSITIVE_HEADERS",
     "CircuitBreaker",
     "CircuitBreakerOpen",
     "CircuitState",
@@ -57,9 +60,8 @@ __all__ = [
     "ProviderHttpClient",
     "ProviderHttpError",
     "correlation_id",
-    "set_correlation_id",
     "new_correlation_id",
-    "SENSITIVE_HEADERS",
+    "set_correlation_id",
 ]
 
 logger = logging.getLogger(__name__)
@@ -303,7 +305,7 @@ class ProviderHttpClient:
         self._client: httpx.AsyncClient | None = None
 
     # -- lifecycle -------------------------------------------------------
-    async def __aenter__(self) -> "ProviderHttpClient":
+    async def __aenter__(self) -> ProviderHttpClient:
         await self.start()
         return self
 
@@ -382,10 +384,8 @@ class ProviderHttpClient:
                     params=params,
                 )
                 if response.status_code >= 400:
-                    raise ProviderHttpError(
-                        response.status_code, url=url, method=method.upper()
-                    )
-            except BaseException as error:  # noqa: BLE001 - re-raised below
+                    raise ProviderHttpError(response.status_code, url=url, method=method.upper())
+            except BaseException as error:
                 self._breaker.record_failure(host, error)
                 self._log(
                     "provider_request_failed",

@@ -17,8 +17,8 @@ Security properties / invariants
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -67,7 +67,7 @@ class EncryptedPayload:
         return header + self.nonce + self.ciphertext
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "EncryptedPayload":
+    def from_bytes(cls, raw: bytes) -> EncryptedPayload:
         if not raw:
             raise ValueError("empty encrypted payload")
         version_len = raw[0]
@@ -108,8 +108,7 @@ class EncryptionService:
                 raise ValueError("key version labels must be non-empty strings")
             if not isinstance(key, bytes) or len(key) != self.KEY_BYTES:
                 raise ValueError(
-                    f"key for version {version!r} must be exactly "
-                    f"{self.KEY_BYTES} bytes"
+                    f"key for version {version!r} must be exactly {self.KEY_BYTES} bytes"
                 )
             normalized[version] = key
         if not normalized:
@@ -132,9 +131,7 @@ class EncryptionService:
             raise TypeError("plaintext must be bytes")
         version = key_version if key_version is not None else self.current_key_version
         if version not in self._keys:
-            raise UnknownKeyVersionError(
-                f"no encryption key is held for version ({REDACTED})."
-            )
+            raise UnknownKeyVersionError(f"no encryption key is held for version ({REDACTED}).")
         nonce = os.urandom(self.NONCE_SIZE)
         ciphertext = AESGCM(self._keys[version]).encrypt(nonce, plaintext, None)
         return EncryptedPayload(key_version=version, nonce=nonce, ciphertext=ciphertext)
@@ -145,14 +142,10 @@ class EncryptionService:
             raise TypeError("payload must be an EncryptedPayload")
         version = payload.key_version
         if version not in self._keys:
-            raise UnknownKeyVersionError(
-                f"no encryption key is held for version ({REDACTED})."
-            )
+            raise UnknownKeyVersionError(f"no encryption key is held for version ({REDACTED}).")
         try:
-            return AESGCM(self._keys[version]).decrypt(
-                payload.nonce, payload.ciphertext, None
-            )
-        except Exception as exc:  # noqa: BLE001 - surface a safe, generic error
+            return AESGCM(self._keys[version]).decrypt(payload.nonce, payload.ciphertext, None)
+        except Exception as exc:
             raise EncryptionError(
                 "decryption failed: the ciphertext failed integrity/authentication "
                 "check or was malformed."

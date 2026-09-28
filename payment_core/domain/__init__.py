@@ -34,9 +34,9 @@ from payment_core.domain.risk_assessment import RiskAssessment
 from payment_core.domain.settlement import Settlement
 from payment_core.domain.state_machine import (
     ALL_STATES,
-    PaymentStateMachine,
     TERMINAL_STATES,
     TRANSITIONS,
+    PaymentStateMachine,
 )
 from payment_core.domain.transaction import Transaction
 from payment_core.domain.webhook_event import WebhookEvent

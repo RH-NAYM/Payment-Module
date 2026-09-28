@@ -10,14 +10,27 @@ columns are ``NUMERIC(19,2)`` per the Task 09 schema. Enum statuses are stored
 as their string values in ``VARCHAR(32)`` and reconstructed as the typed domain
 enums.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
 from uuid import UUID
 
+from fastapi_gateway.app.infrastructure.db.models import (
+    AuditEvent as OrmAuditEvent,
+)
+from fastapi_gateway.app.infrastructure.db.models import (
+    IdempotencyRecord as OrmIdempotencyRecord,
+)
+from fastapi_gateway.app.infrastructure.db.models import Payment as OrmPayment
+from fastapi_gateway.app.infrastructure.db.models import (
+    ReconciliationRecord as OrmReconciliationRecord,
+)
+from fastapi_gateway.app.infrastructure.db.models import Refund as OrmRefund
+from fastapi_gateway.app.infrastructure.db.models import Transaction as OrmTransaction
+from fastapi_gateway.app.infrastructure.db.models import WebhookEvent as OrmWebhookEvent
 from payment_core.domain.audit_event import AuditEvent
 from payment_core.domain.enums import (
-    AuditAction,
     IdempotencyState,
     PaymentStatus,
     ReconciliationStatus,
@@ -33,20 +46,6 @@ from payment_core.domain.refund import Refund
 from payment_core.domain.transaction import Transaction
 from payment_core.domain.webhook_event import WebhookEvent
 from payment_core.money import Money
-
-from fastapi_gateway.app.infrastructure.db.models import (
-    AuditEvent as OrmAuditEvent,
-)
-from fastapi_gateway.app.infrastructure.db.models import (
-    IdempotencyRecord as OrmIdempotencyRecord,
-)
-from fastapi_gateway.app.infrastructure.db.models import Payment as OrmPayment
-from fastapi_gateway.app.infrastructure.db.models import (
-    ReconciliationRecord as OrmReconciliationRecord,
-)
-from fastapi_gateway.app.infrastructure.db.models import Refund as OrmRefund
-from fastapi_gateway.app.infrastructure.db.models import Transaction as OrmTransaction
-from fastapi_gateway.app.infrastructure.db.models import WebhookEvent as OrmWebhookEvent
 
 
 def _dt(value: datetime | None) -> datetime | None:
@@ -93,12 +92,11 @@ def orm_to_payment(row: OrmPayment) -> Payment:
         updated_at=_dt(row.updated_at),
     )
 
+
 # --- Transaction -----------------------------------------------------------
 
 
-def transaction_to_orm(
-    tenant_id: UUID, transaction: Transaction
-) -> OrmTransaction:
+def transaction_to_orm(tenant_id: UUID, transaction: Transaction) -> OrmTransaction:
     return OrmTransaction(
         id=transaction.transaction_id,
         tenant_id=tenant_id,
@@ -162,9 +160,7 @@ def orm_to_refund(row: OrmRefund) -> Refund:
 # --- IdempotencyRecord ------------------------------------------------------
 
 
-def idem_record_to_orm(
-    tenant_id: UUID, record: IdempotencyRecord
-) -> OrmIdempotencyRecord:
+def idem_record_to_orm(tenant_id: UUID, record: IdempotencyRecord) -> OrmIdempotencyRecord:
     return OrmIdempotencyRecord(
         id=record.record_id,
         tenant_id=tenant_id,
@@ -218,9 +214,7 @@ def audit_to_orm(tenant_id: UUID, event: AuditEvent) -> OrmAuditEvent:
 # --- WebhookEvent -----------------------------------------------------------
 
 
-def webhook_to_orm(
-    tenant_id: UUID, event: WebhookEvent
-) -> OrmWebhookEvent:
+def webhook_to_orm(tenant_id: UUID, event: WebhookEvent) -> OrmWebhookEvent:
     return OrmWebhookEvent(
         id=event.event_id,
         tenant_id=tenant_id,
@@ -253,13 +247,10 @@ def orm_to_webhook(row: OrmWebhookEvent) -> WebhookEvent:
     )
 
 
-
 # --- ReconciliationRecord ---------------------------------------------------
 
 
-def reconciliation_to_orm(
-    tenant_id: UUID, record: ReconciliationRecord
-) -> OrmReconciliationRecord:
+def reconciliation_to_orm(tenant_id: UUID, record: ReconciliationRecord) -> OrmReconciliationRecord:
     """Domain record → row.
 
     Column naming is the Task 09 schema's, which predates the Task 13 domain

@@ -36,24 +36,25 @@ one declaration, read here, rather than two tables that could disagree.
   final error wrapped in :exc:`RetryBudgetExhausted`, which carries the
   dead-letter verdict.
 """
+
 from __future__ import annotations
 
 import random
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Callable, Mapping, Sequence
 
 from payment_core.error_taxonomy import DEFAULT_RETRYABLE, ErrorClass
 from payment_core.services.idempotent_operations import IdempotentOperation
 
 __all__ = [
+    "DEFAULT_POLICY",
+    "DEFAULT_RETRYABLE",
     "ErrorClass",
-    "RetryPolicy",
+    "RetryBudgetExhausted",
     "RetryDecision",
     "RetryEngine",
-    "RetryBudgetExhausted",
+    "RetryPolicy",
     "UnsafeRetryError",
-    "DEFAULT_RETRYABLE",
-    "DEFAULT_POLICY",
     "classify_error",
     "register_error_rule",
     "retryable_classes",
@@ -226,7 +227,7 @@ class RetryPolicy:
         """True iff this policy is willing to retry ``error_class``."""
         return error_class in self.retryable
 
-    def with_retryable(self, *classes: ErrorClass) -> "RetryPolicy":
+    def with_retryable(self, *classes: ErrorClass) -> RetryPolicy:
         """Return a copy whose retryable set is exactly ``classes``."""
         return replace(self, retryable=frozenset(classes))
 
@@ -353,9 +354,7 @@ class RetryEngine:
                 error_class=error_class,
                 attempt=attempt,
                 dead_letter=self.policy.dead_letter_on_exhaustion,
-                reason=(
-                    f"attempt budget exhausted ({attempt}/{self.policy.max_attempts})"
-                ),
+                reason=(f"attempt budget exhausted ({attempt}/{self.policy.max_attempts})"),
             )
 
         # Retryable and budget remains — but only if repeating is safe.
@@ -406,7 +405,7 @@ class RetryEngine:
             attempt += 1
             try:
                 return func()
-            except BaseException as error:  # noqa: BLE001 - re-raised below
+            except BaseException as error:
                 decision = self.decide(
                     error,
                     attempt=attempt,
@@ -418,12 +417,8 @@ class RetryEngine:
                     continue
                 if decision.dead_letter:
                     if self.dead_letter_sink is not None:
-                        self.dead_letter_sink(
-                            operation=operation, error=error, attempts=attempt
-                        )
-                    raise RetryBudgetExhausted(
-                        attempt, error, decision.error_class
-                    ) from error
+                        self.dead_letter_sink(operation=operation, error=error, attempts=attempt)
+                    raise RetryBudgetExhausted(attempt, error, decision.error_class) from error
                 raise
 
 

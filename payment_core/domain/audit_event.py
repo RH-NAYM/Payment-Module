@@ -7,9 +7,9 @@ change is traceable to a who/when/what (See Section 9 traceability).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Mapping
 from uuid import UUID
 
 from payment_core.domain.clock import utcnow

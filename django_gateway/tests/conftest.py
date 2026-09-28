@@ -8,6 +8,7 @@ Django is configured here rather than through ``pytest-django``'s database
 machinery because these tests deliberately need **no** database: the repositories
 are the in-memory fakes, so the suite runs anywhere.
 """
+
 from __future__ import annotations
 
 import os
@@ -24,12 +25,14 @@ os.environ.setdefault("ENVIRONMENT", "test")
 # Limits get their own dedicated tests; the rest must not trip over them.
 os.environ.setdefault("RATE_LIMIT_ENABLED", "0")
 
-import django  # noqa: E402
+import django
 
 django.setup()
 
 from django.test import Client  # noqa: E402
 
+from django_gateway.apps import services  # noqa: E402
+from django_gateway.config.gateway_settings import get_gateway_settings  # noqa: E402
 from payment_core.contracts.checkout import (  # noqa: E402
     OrderNotFoundError,
     TrustedOrder,
@@ -46,9 +49,6 @@ from payment_core.tests.fakes import (  # noqa: E402
     FakeUnitOfWork,
     InMemoryIdempotencyService,
 )
-
-from django_gateway.apps import services  # noqa: E402
-from django_gateway.config.gateway_settings import get_gateway_settings  # noqa: E402
 
 AMOUNT = Money(Decimal("100.00"), "BDT")
 

@@ -46,10 +46,11 @@ API, and its endpoints, authentication and message format come from that acquire
 not from the network. This is recorded here because it changes what a developer
 should go looking for: an acquirer contract, not a public network API.
 """
+
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Mapping
 
 from payment_core.domain import Payment
 from payment_core.money import Money
@@ -69,10 +70,10 @@ from payment_core.providers.config import (
 from payment_core.services.retry_engine import RetryPolicy
 
 __all__ = [
-    "VisaProvider",
-    "VisaProviderConfig",
-    "VisaProviderCheckoutRequest",
     "Visa",
+    "VisaProvider",
+    "VisaProviderCheckoutRequest",
+    "VisaProviderConfig",
 ]
 
 _TODO = "TODO(REQUIRES OFFICIAL PROVIDER DOCUMENTATION)"
@@ -142,19 +143,19 @@ class VisaProvider(BasePaymentProvider):
 
     SUPPORTED_CAPABILITIES: frozenset[Capability] = frozenset(
         {
-        Capability.AUTHENTICATE,
-        Capability.CREATE_PAYMENT,
-        Capability.INITIATE_CHECKOUT,
-        Capability.GET_PAYMENT,
-        Capability.VERIFY_PAYMENT,
-        Capability.AUTHORIZE,
-        Capability.CAPTURE,
-        Capability.CANCEL,
-        Capability.REFUND,
-        Capability.GET_REFUND,
-        Capability.WEBHOOK_VERIFICATION,
-        Capability.WEBHOOK_PARSING,
-        Capability.RECONCILIATION,
+            Capability.AUTHENTICATE,
+            Capability.CREATE_PAYMENT,
+            Capability.INITIATE_CHECKOUT,
+            Capability.GET_PAYMENT,
+            Capability.VERIFY_PAYMENT,
+            Capability.AUTHORIZE,
+            Capability.CAPTURE,
+            Capability.CANCEL,
+            Capability.REFUND,
+            Capability.GET_REFUND,
+            Capability.WEBHOOK_VERIFICATION,
+            Capability.WEBHOOK_PARSING,
+            Capability.RECONCILIATION,
         }
     )
 
@@ -223,10 +224,6 @@ class VisaProvider(BasePaymentProvider):
     # ------------------------------------------------------------------
     # AUTHENTICATE
     # ------------------------------------------------------------------
-    def ensure_configured(self) -> None:
-        """Validate configuration. The first thing a real implementation calls."""
-        self.config.validate()
-
     def authenticate(self, credentials: object) -> None:
         """TODO(REQUIRES OFFICIAL PROVIDER DOCUMENTATION)
 
@@ -296,9 +293,7 @@ class VisaProvider(BasePaymentProvider):
         The webhook pipeline's authority. Must be a fresh server-to-server inquiry.
         """
         self.require_supported(Capability.VERIFY_PAYMENT)
-        raise NotImplementedError(
-            f"{_TODO}: Visa server-to-server verification inquiry."
-        )
+        raise NotImplementedError(f"{_TODO}: Visa server-to-server verification inquiry.")
 
     # ------------------------------------------------------------------
     # AUTHORIZE / CAPTURE / CANCEL
@@ -352,23 +347,18 @@ class VisaProvider(BasePaymentProvider):
         """
         self.require_supported(Capability.REFUND)
         raise NotImplementedError(
-            f"{_TODO}: Visa refund endpoint, partial-refund support, and refund "
-            "idempotency."
+            f"{_TODO}: Visa refund endpoint, partial-refund support, and refund idempotency."
         )
 
     def get_refund(self, provider_refund_id: str) -> object:
         """TODO(REQUIRES OFFICIAL PROVIDER DOCUMENTATION)"""
         self.require_supported(Capability.GET_REFUND)
-        raise NotImplementedError(
-            f"{_TODO}: Visa refund inquiry endpoint."
-        )
+        raise NotImplementedError(f"{_TODO}: Visa refund inquiry endpoint.")
 
     # ------------------------------------------------------------------
     # WEBHOOKS
     # ------------------------------------------------------------------
-    def verify_webhook(
-        self, *, payload: object, signature: str, timestamp: str
-    ) -> bool:
+    def verify_webhook(self, *, payload: object, signature: str, timestamp: str) -> bool:
         """TODO(REQUIRES OFFICIAL PROVIDER DOCUMENTATION)
 
         Raises rather than returning ``False``, and certainly rather than ``True``:
@@ -395,8 +385,7 @@ class VisaProvider(BasePaymentProvider):
         self.require_supported(Capability.WEBHOOK_PARSING)
         self.reject_card_data(payload)
         raise NotImplementedError(
-            f"{_TODO}: Visa acquirer webhook envelope and its unique event id "
-            "field."
+            f"{_TODO}: Visa acquirer webhook envelope and its unique event id field."
         )
 
     # ------------------------------------------------------------------

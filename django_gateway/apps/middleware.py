@@ -12,15 +12,21 @@ Install order in ``settings.MIDDLEWARE`` is correlation → authentication → r
 limiting, so that a rejected request still gets an id, and limits can be keyed on
 the authenticated tenant.
 """
+
 from __future__ import annotations
 
 import logging
 import time
-from typing import Callable
+from collections.abc import Callable
 from uuid import uuid4
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
 
+from django_gateway.apps.services import (
+    build_hmac_authenticator,
+    build_jwt_service,
+    build_rate_limiter,
+)
 from payment_core.contracts.api_v1 import (
     PUBLIC_PATH_PREFIXES,
     category_for_path,
@@ -40,17 +46,11 @@ from payment_core.services.observability import (
     observe_duration,
 )
 
-from django_gateway.apps.services import (
-    build_hmac_authenticator,
-    build_jwt_service,
-    build_rate_limiter,
-)
-
 __all__ = [
-    "CorrelationIdMiddleware",
-    "AuthenticationMiddleware",
-    "RateLimitMiddleware",
     "CORRELATION_HEADER",
+    "AuthenticationMiddleware",
+    "CorrelationIdMiddleware",
+    "RateLimitMiddleware",
     "error_response",
 ]
 
@@ -82,10 +82,9 @@ class CorrelationIdMiddleware:
         try:
             # §67, identically to the FastAPI gateway: set once here and every line
             # emitted downstream carries it, including from payment_core.
-            with log_context(
-                LogContext(request_id=cid, correlation_id=cid)
-            ), observe_duration(
-                MetricName.HTTP_REQUEST_MS, attributes={"path": request.path}
+            with (
+                log_context(LogContext(request_id=cid, correlation_id=cid)),
+                observe_duration(MetricName.HTTP_REQUEST_MS, attributes={"path": request.path}),
             ):
                 response = self.get_response(request)
                 response[CORRELATION_HEADER] = cid
@@ -130,17 +129,18 @@ class AuthenticationMiddleware:
         cid = getattr(request, "correlation_id", None)
         # From the *verified* credential, so every audit row downstream is
         # attributed correctly without each service being handed the actor.
-        with audit_context(
-            AuditContext(
-                actor_id=actor.actor_id,
-                tenant_id=actor.tenant_id,
-                correlation_id=cid,
-                request_id=cid,
-                ip_address=request.META.get("REMOTE_ADDR"),
-                user_agent=request.headers.get("User-Agent"),
-            )
-        ), log_context(
-            tenant_id=str(actor.tenant_id) if actor.tenant_id else None
+        with (
+            audit_context(
+                AuditContext(
+                    actor_id=actor.actor_id,
+                    tenant_id=actor.tenant_id,
+                    correlation_id=cid,
+                    request_id=cid,
+                    ip_address=request.META.get("REMOTE_ADDR"),
+                    user_agent=request.headers.get("User-Agent"),
+                )
+            ),
+            log_context(tenant_id=str(actor.tenant_id) if actor.tenant_id else None),
         ):
             return self.get_response(request)
 

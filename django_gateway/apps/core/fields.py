@@ -1,6 +1,7 @@
 """Django model field helpers that keep PostgreSQL type parity with the
 SQLAlchemy side (docs/06_SCHEMA_PARITY.md).
 """
+
 from django.db import models
 
 

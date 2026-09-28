@@ -135,10 +135,9 @@ class EnvProviderCredentialStore:
         _, encrypted = entry
         try:
             return self._encryption.decrypt(encrypted).decode("utf-8")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise ProviderCredentialNotFoundError(
-                f"No credential ({REDACTED}) could be resolved for "
-                f"{provider}/{scope}/{key}."
+                f"No credential ({REDACTED}) could be resolved for {provider}/{scope}/{key}."
             ) from exc
 
     def has_credential(self, provider: str, scope: CredentialScope, key: str) -> bool:

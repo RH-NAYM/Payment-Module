@@ -39,13 +39,14 @@ Non-negotiables enforced here (GLOBAL_RULES, §13/§14):
 * **Framework-free.** stdlib + ``payment_core`` only: no HTTP framework, no ORM,
   no queue client. "Queue processing" is an injected callable.
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Callable, Mapping
 from uuid import UUID, uuid4
 
 from payment_core.domain.audit_event import AuditEvent
@@ -56,10 +57,11 @@ from payment_core.domain.webhook_event import WebhookEvent
 from payment_core.exceptions import InvalidStateTransitionError
 from payment_core.ports.payment_provider import Capability, require_supported
 from payment_core.ports.repositories import UnitOfWork
+from payment_core.services.audit import AuditService
 from payment_core.services.idempotency import IdempotencyService
 from payment_core.services.idempotent_operations import IdempotentOperation
-from payment_core.services.audit import AuditService
-from payment_core.services.observability import MetricName, metrics as _metrics
+from payment_core.services.observability import MetricName
+from payment_core.services.observability import metrics as _metrics
 from payment_core.services.replay_protection import (
     ReplayProtection,
     ReplayProtectionError,
@@ -75,12 +77,12 @@ from payment_core.services.retry_engine import (
 )
 
 __all__ = [
-    "WebhookRequest",
-    "WebhookOutcome",
-    "WebhookRejection",
-    "WebhookPipeline",
-    "WebhookIntent",
     "SENSITIVE_PAYLOAD_KEYS",
+    "WebhookIntent",
+    "WebhookOutcome",
+    "WebhookPipeline",
+    "WebhookRejection",
+    "WebhookRequest",
     "payload_hash",
     "redact_payload",
 ]
@@ -317,7 +319,7 @@ class WebhookPipeline:
         queue: Callable[[WebhookEvent], None] | None = None,
         intent_resolver: Callable[[str | None], WebhookIntent] = _default_intent_resolver,
         status_resolver: Callable[[object], PaymentStatus | None] = _default_status_resolver,
-        refund_handler: Callable[..., "WebhookOutcome"] | None = None,
+        refund_handler: Callable[..., WebhookOutcome] | None = None,
         sensitive_keys: frozenset[str] = SENSITIVE_PAYLOAD_KEYS,
         actor: str = "webhook-pipeline",
     ) -> None:
@@ -352,13 +354,10 @@ class WebhookPipeline:
                 status=WebhookEventStatus.REJECTED,
             )
         if request.payload is None:
-            raise WebhookRejection(
-                "empty webhook body", status=WebhookEventStatus.REJECTED
-            )
+            raise WebhookRejection("empty webhook body", status=WebhookEventStatus.REJECTED)
         if not request.signature:
             raise WebhookRejection(
-                "missing webhook signature header: an unsigned notification is "
-                "never trusted",
+                "missing webhook signature header: an unsigned notification is never trusted",
                 status=WebhookEventStatus.REJECTED,
             )
         if not request.timestamp:
@@ -370,7 +369,7 @@ class WebhookPipeline:
         require_supported(self.provider, Capability.WEBHOOK_PARSING)
         try:
             return self.provider.parse_webhook(request.payload)
-        except Exception as exc:  # noqa: BLE001 - converted, never swallowed
+        except Exception as exc:
             raise WebhookRejection(
                 f"provider could not parse the webhook body: {type(exc).__name__}",
                 status=WebhookEventStatus.REJECTED,
@@ -416,9 +415,7 @@ class WebhookPipeline:
     # ==================================================================
     # Stage 4 — check replay protection (event-id uniqueness)
     # ==================================================================
-    def check_replay(
-        self, uow: UnitOfWork, provider_event_id: str | None
-    ) -> WebhookEvent | None:
+    def check_replay(self, uow: UnitOfWork, provider_event_id: str | None) -> WebhookEvent | None:
         """Return the already-stored event for this id, or ``None`` if it is new.
 
         Returning the *existing row* rather than a bare boolean matters: a
@@ -429,8 +426,7 @@ class WebhookPipeline:
         """
         if not provider_event_id:
             raise WebhookRejection(
-                "webhook carries no provider event id: replay protection "
-                "cannot be enforced",
+                "webhook carries no provider event id: replay protection cannot be enforced",
                 status=WebhookEventStatus.REJECTED,
             )
         return uow.webhook_events.get_by_provider_event_id(uow.txn, provider_event_id)
@@ -701,9 +697,7 @@ class WebhookPipeline:
         """
         if intent is WebhookIntent.REFUND and self.refund_handler is not None:
             with self._uow_factory() as uow:
-                return self.refund_handler(
-                    uow=uow, request=request, event=event, parsed=parsed
-                )
+                return self.refund_handler(uow=uow, request=request, event=event, parsed=parsed)
 
         if not provider_payment_id:
             return self._mark(
@@ -717,19 +711,14 @@ class WebhookPipeline:
         try:
             # -- resolve the local payment (no lock, no provider call yet) --
             with self._uow_factory() as uow:
-                payment = uow.payments.get_by_provider_payment_id(
-                    uow.txn, provider_payment_id
-                )
+                payment = uow.payments.get_by_provider_payment_id(uow.txn, provider_payment_id)
             if payment is None:
                 return self._mark(
                     request,
                     event,
                     WebhookEventStatus.REJECTED,
                     intent=intent,
-                    reason=(
-                        "no local payment matches the provider payment id; "
-                        "nothing to apply"
-                    ),
+                    reason=("no local payment matches the provider payment id; nothing to apply"),
                 )
 
             # -- stage 8: THE authority — what the provider itself says -----
@@ -841,7 +830,7 @@ class WebhookPipeline:
                 intent=intent,
                 reason="provider-verified transition applied",
             )
-        except Exception as error:  # noqa: BLE001 - classified, never swallowed
+        except Exception as error:
             return self._handle_fault(request, event, intent, error, attempt=attempt)
 
     # ------------------------------------------------------------------
@@ -895,6 +884,7 @@ class WebhookPipeline:
         uow: UnitOfWork | None = None,
     ) -> WebhookOutcome:
         """Persist a rejected notification so the refusal is auditable."""
+
         def write(unit: UnitOfWork) -> WebhookEvent:
             stored = self.persist_raw_event(
                 unit,

@@ -3,6 +3,7 @@
 Logical schema source: ``docs/05_ERD.md``. Both are tenant-scoped {T}.
 Secrets are stored as hashes only (see ``payment_core/security``).
 """
+
 from __future__ import annotations
 
 import uuid

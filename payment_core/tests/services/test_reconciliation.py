@@ -11,6 +11,7 @@ Proves the acceptance criteria:
   state transition;
 * the module has no Celery/ARQ/HTTP dependency.
 """
+
 from __future__ import annotations
 
 import threading
@@ -100,11 +101,7 @@ class _Harness:
         return list(self.store.reconciliations.values())
 
     def recon_audits(self):
-        return [
-            a
-            for a in self.store.audit_events
-            if "reconciliation_status" in dict(a.details)
-        ]
+        return [a for a in self.store.audit_events if "reconciliation_status" in dict(a.details)]
 
 
 class ScenarioTests(unittest.TestCase):
@@ -141,7 +138,14 @@ class ConfigTests(unittest.TestCase):
         import payment_core.services.reconciliation as module
 
         source = open(module.__file__, encoding="utf-8").read()
-        for forbidden in ("import celery", "import arq", "import requests", "import httpx", "sqlalchemy", "django"):
+        for forbidden in (
+            "import celery",
+            "import arq",
+            "import requests",
+            "import httpx",
+            "sqlalchemy",
+            "django",
+        ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, source)
 
@@ -275,9 +279,7 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(outcome.record.status, ReconciliationStatus.AUTO_RESOLVED)
         self.assertEqual(len(harness.records()), 1)
         self.assertEqual(len(harness.recon_audits()), 1)
-        self.assertEqual(
-            dict(outcome.audit.details)["to"], PaymentStatus.COMPLETED.value
-        )
+        self.assertEqual(dict(outcome.audit.details)["to"], PaymentStatus.COMPLETED.value)
 
     def test_amount_mismatch_is_flagged_and_never_auto_resolved(self):
         harness = _Harness(
@@ -418,17 +420,13 @@ class ConcurrencyTests(unittest.TestCase):
             and a.current_state == PaymentStatus.COMPLETED.value
             and a.previous_state == PaymentStatus.PENDING.value
         ]
-        self.assertEqual(
-            len(transitions), 1, "neither a lost nor a duplicated state transition"
-        )
+        self.assertEqual(len(transitions), 1, "neither a lost nor a duplicated state transition")
         self.assertEqual(harness.local().status, PaymentStatus.COMPLETED)
 
         # Both paths reported success; the loser recorded a match, not a repair.
         hook = results["hook"]
         recon = results["recon"]
-        self.assertIn(
-            hook.status, (WebhookEventStatus.APPLIED, WebhookEventStatus.REJECTED)
-        )
+        self.assertIn(hook.status, (WebhookEventStatus.APPLIED, WebhookEventStatus.REJECTED))
         self.assertIn(recon.kind, (MismatchKind.LOCAL_BEHIND, MismatchKind.MATCH))
         if recon.kind is MismatchKind.MATCH:
             self.assertFalse(recon.repaired)

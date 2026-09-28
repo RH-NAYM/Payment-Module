@@ -29,12 +29,12 @@ Other guarantees:
   second sees the first's row and is rejected if it no longer fits.
 * **Framework-free.** stdlib + ``payment_core`` only.
 """
+
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from enum import Enum
-from typing import Callable, Iterable, Sequence
 from uuid import UUID, uuid4
 
 from payment_core.domain.audit_event import AuditEvent
@@ -60,24 +60,25 @@ from payment_core.exceptions import (
 from payment_core.money import Money
 from payment_core.ports.payment_provider import Capability, require_supported
 from payment_core.ports.repositories import UnitOfWork
+from payment_core.services.audit import AuditService
 from payment_core.services.idempotency import IdempotencyService
 from payment_core.services.idempotent_operations import IdempotentOperation
-from payment_core.services.audit import AuditService
-from payment_core.services.observability import MetricName, metrics as _metrics
+from payment_core.services.observability import MetricName
+from payment_core.services.observability import metrics as _metrics
 from payment_core.services.repository_workflows import execute_state_transition
 
 __all__ = [
-    "RefundError",
+    "NON_CONSUMING_REFUND_STATUSES",
+    "MissingIdempotencyKeyError",
     "RefundCeilingExceeded",
     "RefundCeilingExceededError",
+    "RefundError",
     "RefundNotAllowedError",
     "RefundNotFoundError",
-    "MissingIdempotencyKeyError",
     "RefundOutcome",
     "RefundService",
-    "NON_CONSUMING_REFUND_STATUSES",
-    "refunded_total",
     "refund_headroom",
+    "refunded_total",
 ]
 
 
@@ -259,9 +260,7 @@ class RefundService:
             for prior in existing:
                 if prior.idempotency_key == idempotency_key:
                     uow.rollback()
-                    return RefundOutcome(
-                        refund=prior, payment=payment, replayed=True
-                    )
+                    return RefundOutcome(refund=prior, payment=payment, replayed=True)
 
             # THE ceiling check, under the row lock.
             try:
@@ -329,9 +328,7 @@ class RefundService:
         total_after = refunded_total(existing, captured.currency) + amount
         fully_refunded = total_after >= captured
 
-        target = (
-            PaymentStatus.REFUNDED if fully_refunded else PaymentStatus.PARTIALLY_REFUNDED
-        )
+        target = PaymentStatus.REFUNDED if fully_refunded else PaymentStatus.PARTIALLY_REFUNDED
         settled_refund = replace(
             refund,
             status=RefundStatus.COMPLETED if fully_refunded else RefundStatus.PARTIAL,
@@ -348,9 +345,7 @@ class RefundService:
                 transaction_id=uuid4(),
                 payment_id=payment.payment_id,
                 merchant_id=payment.merchant_id,
-                type=TransactionType.REFUND
-                if fully_refunded
-                else TransactionType.PARTIAL_REFUND,
+                type=TransactionType.REFUND if fully_refunded else TransactionType.PARTIAL_REFUND,
                 status=TransactionStatusCode.APPROVED,
                 amount=amount,
                 provider_id=payment.provider_id,
@@ -424,9 +419,7 @@ class RefundService:
         complete = getattr(self.idempotency, "complete", None)
         if complete is None:
             return
-        complete(
-            key=key, operation=IdempotentOperation.REFUND, result_ref=str(refund_id)
-        )
+        complete(key=key, operation=IdempotentOperation.REFUND, result_ref=str(refund_id))
 
     # ==================================================================
     # Refund webhook handling (extends the Task 12 pipeline)
@@ -444,9 +437,7 @@ class RefundService:
         from payment_core.domain.enums import WebhookEventStatus
         from payment_core.services.webhook_pipeline import WebhookIntent, WebhookOutcome
 
-        provider_refund_id = _attr(parsed, "provider_refund_id") or _attr(
-            parsed, "event_id"
-        )
+        provider_refund_id = _attr(parsed, "provider_refund_id") or _attr(parsed, "event_id")
         if not provider_refund_id:
             return WebhookOutcome(
                 status=WebhookEventStatus.REJECTED,

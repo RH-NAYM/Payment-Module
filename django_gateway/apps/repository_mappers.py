@@ -5,13 +5,22 @@ Django ORM models. Kept in ONE shared module so mapping logic is not duplicated
 across the per-app ``repositories.py`` files (GLOBAL_RULES: no duplicate
 business logic). ORM model types never cross the ``payment_core`` boundary.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
 
+from django_gateway.apps.audit.models import AuditEvent as OrmAuditEvent
+from django_gateway.apps.core.models import IdempotencyRecord as OrmIdempotencyRecord
+from django_gateway.apps.payments.models import Payment as OrmPayment
+from django_gateway.apps.payments.models import Refund as OrmRefund
+from django_gateway.apps.payments.models import Transaction as OrmTransaction
+from django_gateway.apps.reconciliation.models import (
+    ReconciliationRecord as OrmReconciliationRecord,
+)
+from django_gateway.apps.webhooks.models import WebhookEvent as OrmWebhookEvent
 from payment_core.domain.audit_event import AuditEvent
 from payment_core.domain.enums import (
-    AuditAction,
     IdempotencyState,
     PaymentStatus,
     ReconciliationStatus,
@@ -27,16 +36,6 @@ from payment_core.domain.refund import Refund
 from payment_core.domain.transaction import Transaction
 from payment_core.domain.webhook_event import WebhookEvent
 from payment_core.money import Money
-
-from django_gateway.apps.audit.models import AuditEvent as OrmAuditEvent
-from django_gateway.apps.core.models import IdempotencyRecord as OrmIdempotencyRecord
-from django_gateway.apps.payments.models import Payment as OrmPayment
-from django_gateway.apps.payments.models import Refund as OrmRefund
-from django_gateway.apps.payments.models import Transaction as OrmTransaction
-from django_gateway.apps.reconciliation.models import (
-    ReconciliationRecord as OrmReconciliationRecord,
-)
-from django_gateway.apps.webhooks.models import WebhookEvent as OrmWebhookEvent
 
 
 def _dt(value: datetime | None) -> datetime | None:
@@ -79,6 +78,7 @@ def payment_to_orm(payment: Payment) -> OrmPayment:
         created_at=payment.created_at,
         updated_at=payment.updated_at,
     )
+
 
 def orm_to_transaction(row: OrmTransaction) -> Transaction:
     return Transaction(

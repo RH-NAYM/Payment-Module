@@ -9,6 +9,7 @@ acceptance criteria:
 * the duplicate delivery ends as ``DUPLICATE_IGNORED`` with no second transition;
 * genuine faults route into retry / dead-letter rather than being swallowed.
 """
+
 from __future__ import annotations
 
 import unittest
@@ -29,8 +30,6 @@ from payment_core.providers.mock import (
 )
 from payment_core.services.replay_protection import (
     ReplayProtection,
-    StaleWebhookError,
-    WebhookSignatureError,
 )
 from payment_core.services.retry_engine import ErrorClass, RetryEngine, RetryPolicy
 from payment_core.services.webhook_pipeline import (
@@ -58,9 +57,7 @@ AMOUNT = Money(Decimal("100.00"), "BDT")
 
 
 def _now_iso(offset_seconds: int = 0) -> str:
-    return (utcnow() + timedelta(seconds=offset_seconds)).isoformat().replace(
-        "+00:00", "Z"
-    )
+    return (utcnow() + timedelta(seconds=offset_seconds)).isoformat().replace("+00:00", "Z")
 
 
 class _Harness:
@@ -345,6 +342,7 @@ class ReplayAndDuplicateTests(unittest.TestCase):
     def test_duplicate_does_not_add_a_second_state_transition_audit_row(self):
         harness = _Harness(local_status=PaymentStatus.PENDING)
         harness.pipeline.process(harness.deliver())
+
         def completions():
             return [
                 a
@@ -408,9 +406,7 @@ class QueueAndFaultTests(unittest.TestCase):
     def test_transient_provider_fault_is_classified_as_retrying(self):
         harness = _Harness(
             local_status=PaymentStatus.PENDING,
-            retry_engine=RetryEngine(
-                policy=RetryPolicy(max_attempts=3, jitter_ratio=0.0)
-            ),
+            retry_engine=RetryEngine(policy=RetryPolicy(max_attempts=3, jitter_ratio=0.0)),
         )
 
         def boom(_provider_payment_id):
@@ -425,9 +421,7 @@ class QueueAndFaultTests(unittest.TestCase):
     def test_exhausted_attempts_reach_the_dead_letter_status(self):
         harness = _Harness(
             local_status=PaymentStatus.PENDING,
-            retry_engine=RetryEngine(
-                policy=RetryPolicy(max_attempts=3, jitter_ratio=0.0)
-            ),
+            retry_engine=RetryEngine(policy=RetryPolicy(max_attempts=3, jitter_ratio=0.0)),
         )
 
         def boom(_provider_payment_id):
@@ -489,12 +483,8 @@ class DelayedAndLostWebhookTests(unittest.TestCase):
 
     def test_intent_is_resolved_from_the_event_type_without_provider_branching(self):
         harness = _Harness()
-        self.assertIs(
-            harness.pipeline.intent_resolver("payment.completed"), WebhookIntent.PAYMENT
-        )
-        self.assertIs(
-            harness.pipeline.intent_resolver("refund.succeeded"), WebhookIntent.REFUND
-        )
+        self.assertIs(harness.pipeline.intent_resolver("payment.completed"), WebhookIntent.PAYMENT)
+        self.assertIs(harness.pipeline.intent_resolver("refund.succeeded"), WebhookIntent.REFUND)
         self.assertIs(harness.pipeline.intent_resolver("account.updated"), WebhookIntent.UNKNOWN)
 
 

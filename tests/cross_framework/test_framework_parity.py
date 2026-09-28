@@ -9,6 +9,7 @@ Both apps are driven over HTTP, against the same in-memory Unit of Work
 implementation and the same Task 11 mock provider, so the only variable is the web
 framework.
 """
+
 from __future__ import annotations
 
 import json
@@ -25,7 +26,7 @@ os.environ.setdefault("JWT_KEY_ID", "test")
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("RATE_LIMIT_ENABLED", "0")
 
-import django  # noqa: E402
+import django
 
 django.setup()
 
@@ -164,9 +165,7 @@ class FastApiGateway(_Gateway):
         app.state.provider = self.provider
         app.state.idempotency_service = InMemoryIdempotencyService()
         app.state.webhook_tenant_id = self.tenant_id
-        app.dependency_overrides[get_uow_factory] = lambda: (
-            lambda: FakeUnitOfWork(self.store)
-        )
+        app.dependency_overrides[get_uow_factory] = lambda: lambda: FakeUnitOfWork(self.store)
         app.dependency_overrides[get_order_repository] = lambda: self.orders
 
         self.jwt = get_jwt_service(settings)
@@ -182,9 +181,7 @@ class FastApiGateway(_Gateway):
         self._client_cm.__exit__(None, None, None)
 
     def _auth(self, roles=(Role.ADMIN,)) -> dict[str, str]:
-        token, _ = self.jwt.issue(
-            subject="parity-user", tenant_id=self.tenant_id, roles=set(roles)
-        )
+        token, _ = self.jwt.issue(subject="parity-user", tenant_id=self.tenant_id, roles=set(roles))
         return {"Authorization": f"Bearer {token}"}
 
     def create_payment(self, order, *, key: str) -> dict:
@@ -200,9 +197,7 @@ class FastApiGateway(_Gateway):
         return {"status_code": response.status_code, "body": response.json()}
 
     def get_payment(self, payment_id: str) -> dict:
-        response = self.client.get(
-            f"/api/v1/payments/{payment_id}", headers=self._auth()
-        )
+        response = self.client.get(f"/api/v1/payments/{payment_id}", headers=self._auth())
         return {"status_code": response.status_code, "body": response.json()}
 
     def refund(self, payment_id: str, *, key: str, amount: str | None = None) -> dict:
@@ -252,9 +247,7 @@ class DjangoGateway(_Gateway):
         services.reset_registry()
 
     def _auth(self, roles=(Role.ADMIN,)) -> dict[str, str]:
-        token, _ = self.jwt.issue(
-            subject="parity-user", tenant_id=self.tenant_id, roles=set(roles)
-        )
+        token, _ = self.jwt.issue(subject="parity-user", tenant_id=self.tenant_id, roles=set(roles))
         return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
 
     def _post(self, path: str, body: dict, **extra) -> dict:
@@ -340,9 +333,7 @@ class TestCrossFrameworkParity:
         """create → webhook → COMPLETED → GET, on both frameworks."""
         results = {}
         for gateway in gateways:
-            order = gateway.orders.add(
-                tenant_id=gateway.tenant_id, amount=ORDER_AMOUNT
-            )
+            order = gateway.orders.add(tenant_id=gateway.tenant_id, amount=ORDER_AMOUNT)
             created = gateway.create_payment(order, key="parity-create-1")
             assert created["status_code"] == 201, (gateway.name, created)
             payment_id = created["body"]["payment_id"]
@@ -387,9 +378,7 @@ class TestCrossFrameworkParity:
         assert scenario.status == PaymentStatus.COMPLETED
 
         for gateway in gateways:
-            order = gateway.orders.add(
-                tenant_id=gateway.tenant_id, amount=ORDER_AMOUNT
-            )
+            order = gateway.orders.add(tenant_id=gateway.tenant_id, amount=ORDER_AMOUNT)
             created = gateway.create_payment(order, key="parity-scenario-1")
             payment_id = UUID(created["body"]["payment_id"])
             provider_payment = gateway.seed_provider_payment(ORDER_AMOUNT)
@@ -411,12 +400,8 @@ class TestCrossFrameworkParity:
                     status=PaymentStatus.COMPLETED,
                 )
             )
-            first = gateway.refund(
-                str(payment.payment_id), key="parity-refund-1", amount="30.00"
-            )
-            second = gateway.refund(
-                str(payment.payment_id), key="parity-refund-2", amount="70.00"
-            )
+            first = gateway.refund(str(payment.payment_id), key="parity-refund-1", amount="30.00")
+            second = gateway.refund(str(payment.payment_id), key="parity-refund-2", amount="70.00")
             # Fully refunded is terminal, so a further refund is refused as
             # "not allowed" rather than as a ceiling breach.
             after_full = gateway.refund(
@@ -433,9 +418,7 @@ class TestCrossFrameworkParity:
                     status=PaymentStatus.COMPLETED,
                 )
             )
-            gateway.refund(
-                str(partial_payment.payment_id), key="parity-ceil-1", amount="60.00"
-            )
+            gateway.refund(str(partial_payment.payment_id), key="parity-ceil-1", amount="60.00")
             over = gateway.refund(
                 str(partial_payment.payment_id), key="parity-ceil-2", amount="50.00"
             )
@@ -488,9 +471,7 @@ class TestCrossFrameworkParity:
     def test_cross_tenant_reads_are_refused_identically(self, gateways):
         for gateway in gateways:
             foreign = gateway.store.seed_payment(
-                make_payment(
-                    merchant_id=uuid4(), amount=AMOUNT, status=PaymentStatus.COMPLETED
-                )
+                make_payment(merchant_id=uuid4(), amount=AMOUNT, status=PaymentStatus.COMPLETED)
             )
             result = gateway.get_payment(str(foreign.payment_id))
             assert result["status_code"] == 404, gateway.name
@@ -511,15 +492,14 @@ class TestNoDuplicatedLogic:
         import pathlib
 
         root = pathlib.Path(__file__).resolve().parents[2]
-        forbidden = (
-            "TRANSITIONS",          # the state machine's table
-            "refunded_total(",      # the ceiling's arithmetic (call sites are fine;
-            "MismatchKind.",        # the reconciliation classifier's verdicts
-            "can_transition(",      # the state machine's guard
+        # Call sites of shared helpers are legitimate; only re-definitions are a
+        # copied rule, so the guard matches definitions rather than bare tokens.
+        definitions = (
+            "def refunded_total",
+            "def can_transition",
+            "TRANSITIONS: dict",
+            "class MismatchKind",
         )
-        # Call sites of shared helpers are legitimate; re-definitions are not.
-        definitions = ("def refunded_total", "def can_transition", "TRANSITIONS: dict",
-                       "class MismatchKind")
         offenders: list[str] = []
         for gateway in ("fastapi_gateway", "django_gateway"):
             for path in (root / gateway).rglob("*.py"):
@@ -529,36 +509,31 @@ class TestNoDuplicatedLogic:
                 for token in definitions:
                     if token in text:
                         offenders.append(f"{gateway}/{path.name}: defines {token!r}")
-        assert not offenders, (
-            "a payment_core rule has been redefined in a gateway:\n"
-            + "\n".join(offenders)
+        assert not offenders, "a payment_core rule has been redefined in a gateway:\n" + "\n".join(
+            offenders
         )
 
     def test_both_gateways_share_one_error_mapping(self):
-        from payment_core.contracts.http_errors import ERROR_MAP
-        from fastapi_gateway.app.core.errors import ERROR_MAP as fastapi_map
-
         import django_gateway.apps.middleware as django_middleware
+        from fastapi_gateway.app.core.errors import ERROR_MAP as fastapi_map
+        from payment_core.contracts.http_errors import ERROR_MAP
 
         assert fastapi_map is ERROR_MAP
-        assert django_middleware.map_exception.__module__ == (
-            "payment_core.contracts.http_errors"
-        )
+        assert django_middleware.map_exception.__module__ == ("payment_core.contracts.http_errors")
 
     def test_both_gateways_share_one_response_shaper(self):
         import django_gateway.apps.views as django_views
         import fastapi_gateway.app.api.v1 as fastapi_routes
 
-        assert (
-            fastapi_routes.payment_to_dict is django_views.payment_to_dict
-        ), "both gateways must serialize through the one shared contract"
+        assert fastapi_routes.payment_to_dict is django_views.payment_to_dict, (
+            "both gateways must serialize through the one shared contract"
+        )
         assert fastapi_routes.refund_to_dict is django_views.refund_to_dict
 
     def test_both_gateways_share_one_route_classifier(self):
-        from payment_core.contracts.api_v1 import category_for_path
-
         import django_gateway.apps.middleware as django_middleware
         import fastapi_gateway.app.middleware as fastapi_middleware
+        from payment_core.contracts.api_v1 import category_for_path
 
         assert fastapi_middleware.category_for_path is category_for_path
         assert django_middleware.category_for_path is category_for_path

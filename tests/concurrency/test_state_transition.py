@@ -13,19 +13,19 @@ and reject ``INITIATED -> INITIATED`` (invalid) with
 :exc:`InvalidStateTransitionError`. Exactly one transition succeeds and exactly
 one ``STATE_TRANSITION`` audit event is recorded.
 """
+
 from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from decimal import Decimal
-from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi_gateway.app.infrastructure.db.models import Payment as OrmPayment
 from fastapi_gateway.app.repositories.unit_of_work import SqlAlchemyUnitOfWork
 from payment_core.domain.enums import AuditAction, PaymentStatus
 from payment_core.exceptions import InvalidStateTransitionError
-from payment_core.money import Money
 from payment_core.services.repository_workflows import execute_state_transition
 
 N_CONCURRENT = 8
@@ -33,7 +33,7 @@ N_CONCURRENT = 8
 
 def _insert_created_payment(db, payment_id):
     session = db.session_factory()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     session.add(
         OrmPayment(
             id=payment_id,

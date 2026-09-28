@@ -36,19 +36,20 @@ provider certification, or any regulatory approval; achieving compliance require
 an audit of the whole environment by a qualified assessor, which no code can
 deliver.
 """
+
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
-from typing import Mapping
 
 __all__ = [
+    "FORBIDDEN_CARD_FIELDS",
     "CardBrand",
+    "CardDataRejected",
     "CardTokenReference",
     "HostedCheckoutSession",
-    "CardDataRejected",
-    "FORBIDDEN_CARD_FIELDS",
     "assert_no_card_data",
     "mask_last_four",
 ]
@@ -133,9 +134,7 @@ def assert_no_card_data(payload: object, *, path: str = "") -> None:
     """
     if isinstance(payload, Mapping):
         offenders = tuple(
-            f"{path}{key}"
-            for key in payload
-            if _normalize(key) in FORBIDDEN_CARD_FIELDS
+            f"{path}{key}" for key in payload if _normalize(key) in FORBIDDEN_CARD_FIELDS
         )
         if offenders:
             raise CardDataRejected(offenders)
@@ -225,8 +224,6 @@ class HostedCheckoutSession:
 
     def __post_init__(self) -> None:
         if not self.redirect_url:
-            raise ValueError(
-                "a hosted checkout session must carry the provider's redirect URL"
-            )
+            raise ValueError("a hosted checkout session must carry the provider's redirect URL")
         if self.metadata is not None:
             assert_no_card_data(self.metadata)

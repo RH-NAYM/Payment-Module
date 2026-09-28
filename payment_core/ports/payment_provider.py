@@ -24,8 +24,8 @@ from __future__ import annotations
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
-from payment_core.exceptions import ProviderCapabilityError
 from payment_core.domain import Payment
+from payment_core.exceptions import ProviderCapabilityError
 from payment_core.money import Money
 
 __all__ = [
@@ -69,7 +69,7 @@ class Capability(str, Enum):
 NotSupportedError = ProviderCapabilityError
 
 
-def require_supported(provider: "PaymentProvider", capability: Capability) -> None:
+def require_supported(provider: PaymentProvider, capability: Capability) -> None:
     """Raise :exc:`NotSupportedError` unless ``provider`` supports ``capability``.
 
     The single guard adapters and business logic use before invoking an
@@ -107,8 +107,6 @@ class PaymentProvider(Protocol):
     def cancel(self, payment: Payment) -> object: ...
     def refund(self, payment: Payment, amount: Money) -> object: ...
     def get_refund(self, provider_refund_id: str) -> object: ...
-    def verify_webhook(
-        self, *, payload: object, signature: str, timestamp: str
-    ) -> bool: ...
+    def verify_webhook(self, *, payload: object, signature: str, timestamp: str) -> bool: ...
     def parse_webhook(self, payload: object) -> object: ...
     def reconcile_transaction(self, provider_transaction_id: str) -> object: ...

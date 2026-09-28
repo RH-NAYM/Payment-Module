@@ -14,6 +14,7 @@ An ``Order`` is not a payment-domain entity, so there is no ``Order`` aggregate 
 model: it is the narrow interface through which a merchant-catalogue concept is
 allowed to price a payment.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -22,20 +23,18 @@ from uuid import UUID
 from payment_core.money import Money
 
 __all__ = [
-    "TrustedOrder",
+    "PAYABLE_ORDER_STATUSES",
     "OrderNotFoundError",
     "OrderNotPayableError",
-    "ProviderNotEnabledError",
-    "PAYABLE_ORDER_STATUSES",
     "OrderRepository",
+    "ProviderNotEnabledError",
+    "TrustedOrder",
 ]
 
 
 #: Order states a payment may be started against. Anything else — already paid,
 #: cancelled, expired — is refused, so a settled order cannot be paid twice.
-PAYABLE_ORDER_STATUSES: frozenset[str] = frozenset(
-    {"CREATED", "PENDING", "AWAITING_PAYMENT"}
-)
+PAYABLE_ORDER_STATUSES: frozenset[str] = frozenset({"CREATED", "PENDING", "AWAITING_PAYMENT"})
 
 
 class OrderNotFoundError(Exception):
@@ -78,7 +77,7 @@ class TrustedOrder:
     customer_id: UUID | None = None
     status: str = "CREATED"
 
-    def assert_payable(self) -> "TrustedOrder":
+    def assert_payable(self) -> TrustedOrder:
         """Raise unless this order may be paid for.
 
         Shared by both gateways' repositories so the rule cannot drift between

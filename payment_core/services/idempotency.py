@@ -16,7 +16,10 @@ IdempotencyResult distinguishes three outcomes:
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # import-time-free: the annotation is only needed by type checkers
+    from payment_core.services.idempotent_operations import IdempotentOperation
 
 
 class IdempotencyResult:
@@ -31,7 +34,7 @@ class IdempotencyResult:
         result (e.g. payment_id, refund_id, transaction_id).
     """
 
-    def __init__(self, kind: str, result_ref: Optional[str] = None) -> None:
+    def __init__(self, kind: str, result_ref: str | None = None) -> None:
         self.kind = kind
         self.result_ref = result_ref
 
@@ -65,41 +68,41 @@ class IdempotencyService:
         key: str,
         scope: str,
         request_fingerprint: str,
-        operation: "IdempotentOperation",
+        operation: IdempotentOperation,
     ) -> IdempotencyResult:
         """Inspect or create the idempotency record for a given key/operation.
 
-    Parameters
-    ----------
-    key : str
-        Client-submitted idempotency key (unique per consumer).
-    scope : str
-        A grouping label (e.g. ``"payments"``, ``"refunds"``, ``"webhooks"``).
-    request_fingerprint : str
-        A short hash of the request payload/signature; used to detect
-        duplicate webhook deliveries.
-    operation : IdempotentOperation
-        One of the six idempotent operations.
+        Parameters
+        ----------
+        key : str
+            Client-submitted idempotency key (unique per consumer).
+        scope : str
+            A grouping label (e.g. ``"payments"``, ``"refunds"``, ``"webhooks"``).
+        request_fingerprint : str
+            A short hash of the request payload/signature; used to detect
+            duplicate webhook deliveries.
+        operation : IdempotentOperation
+            One of the six idempotent operations.
 
-    Returns
-    -------
-    IdempotencyResult
-        ``kind`` is one of:
+        Returns
+        -------
+        IdempotencyResult
+            ``kind`` is one of:
 
-        - ``"new"`` — first time this (key, operation) is seen; the caller
-          should proceed with the operation.
-        - ``"in_flight"`` — another request is currently processing the same
-          key; do NOT repeat the operation, just return without side-effects.
-        - ``"completed"`` — this (key, operation) was completed before;
-          ``result_ref`` identifies the prior result (payment_id, etc.) and
-          the caller should return the previously stored response.
+            - ``"new"`` — first time this (key, operation) is seen; the caller
+              should proceed with the operation.
+            - ``"in_flight"`` — another request is currently processing the same
+              key; do NOT repeat the operation, just return without side-effects.
+            - ``"completed"`` — this (key, operation) was completed before;
+              ``result_ref`` identifies the prior result (payment_id, etc.) and
+              the caller should return the previously stored response.
         """
         ...
 
-    def check_existing(self, *, key: str, operation: "IdempotentOperation") -> Optional[str]:
+    def check_existing(self, *, key: str, operation: IdempotentOperation) -> str | None:
         """Quick check if a key already exists and is completed.
 
-    Returns the result_ref if the key+operation is completed, or None if
-    no record exists (or it is still in progress).
-    """
+        Returns the result_ref if the key+operation is completed, or None if
+        no record exists (or it is still in progress).
+        """
         ...  # optional convenience; not required for the minimal interface

@@ -20,9 +20,8 @@ Guarantees
 from __future__ import annotations
 
 from payment_core.ports import PaymentProvider
-from payment_core.providers.base import BasePaymentProvider
 
-__all__ = ["ProviderRegistry", "ProviderNameError", "UnknownProviderError"]
+__all__ = ["ProviderNameError", "ProviderRegistry", "UnknownProviderError"]
 
 
 class ProviderNameError(ValueError):
@@ -57,22 +56,17 @@ class ProviderRegistry:
             name = getattr(provider, "NAME", None)
 
         if not isinstance(name, str) or not name.strip():
-            raise ProviderNameError(
-                "A provider must define a non-empty NAME before registration."
-            )
+            raise ProviderNameError("A provider must define a non-empty NAME before registration.")
         name = name.strip()
 
         if not isinstance(provider, PaymentProvider):
             # A clear, fast failure for anything that isn't structurally a
             # provider (name + supports + the capability methods).
-            raise TypeError(
-                f"Object {name!r} does not satisfy the PaymentProvider port."
-            )
+            raise TypeError(f"Object {name!r} does not satisfy the PaymentProvider port.")
 
         if name in self._providers:
             raise ProviderNameError(
-                f"A provider named {name!r} is already registered. "
-                "Provider names must be unique."
+                f"A provider named {name!r} is already registered. Provider names must be unique."
             )
         self._providers[name] = provider
 

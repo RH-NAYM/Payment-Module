@@ -13,6 +13,7 @@ The shared ``create_payment_idempotently`` workflow is used so the payment row,
 its ``CREATED`` audit event and the idempotency ``COMPLETED`` marker all commit
 in the SAME transaction as the winning call.
 """
+
 from __future__ import annotations
 
 import threading

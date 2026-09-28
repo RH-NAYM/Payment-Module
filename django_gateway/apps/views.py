@@ -14,19 +14,24 @@ Like the FastAPI routes, every view here is a thin adapter: parse → call a
 ``payment_core`` service → serialize the shared dict. No state-machine, refund or
 reconciliation logic lives in this file.
 """
+
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any, Callable, Mapping
+from typing import Any
 from uuid import UUID, uuid4
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
+from django_gateway.apps import services
+from django_gateway.apps.middleware import error_response
+from django_gateway.config.gateway_settings import get_gateway_settings
 from payment_core.contracts.api_v1 import (
     payment_to_dict,
     reconciliation_report_to_dict,
@@ -41,33 +46,29 @@ from payment_core.ports.payment_provider import Capability, require_supported
 from payment_core.security.rbac import Permission, require_permission
 from payment_core.security.tenancy import TenantContextRequiredError
 from payment_core.services.idempotent_operations import IdempotentOperation
-from payment_core.services.reconciliation import ReconciliationEngine
-from payment_core.services.refund_service import refund_headroom, refunded_total
-from payment_core.services.repository_workflows import (
-    PaymentNotFoundError,
-    create_payment_idempotently,
-)
 from payment_core.services.observability import (
     HealthReport,
     HealthStatus,
     MetricName,
     metrics,
 )
+from payment_core.services.reconciliation import ReconciliationEngine
+from payment_core.services.refund_service import refund_headroom, refunded_total
+from payment_core.services.repository_workflows import (
+    PaymentNotFoundError,
+    create_payment_idempotently,
+)
 from payment_core.services.webhook_pipeline import WebhookRequest
-
-from django_gateway.apps import services
-from django_gateway.apps.middleware import error_response
-from django_gateway.config.gateway_settings import get_gateway_settings
 
 __all__ = [
     "health",
-    "readiness",
     "metrics_endpoint",
-    "payments_collection",
     "payment_detail",
+    "payments_collection",
+    "readiness",
+    "reconciliation_trigger",
     "refunds_collection",
     "webhook_receiver",
-    "reconciliation_trigger",
 ]
 
 
@@ -108,12 +109,10 @@ def _parse(
     allowed = set(required) | set(optional)
     unexpected = sorted(set(body) - allowed)
     if unexpected:
-        raise ValidationFailed(
-            {name: "unexpected field" for name in unexpected}
-        )
+        raise ValidationFailed(dict.fromkeys(unexpected, "unexpected field"))
     missing = [name for name in required if body.get(name) in (None, "")]
     if missing:
-        raise ValidationFailed({name: "field required" for name in missing})
+        raise ValidationFailed(dict.fromkeys(missing, "field required"))
     return dict(body)
 
 
@@ -127,9 +126,7 @@ def _uuid(value: Any, field: str) -> UUID:
 def _idempotency_key(value: Any) -> str:
     key = str(value or "")
     if not 8 <= len(key) <= 128 or not key.strip():
-        raise ValidationFailed(
-            {"idempotency_key": "must be 8-128 non-blank characters"}
-        )
+        raise ValidationFailed({"idempotency_key": "must be 8-128 non-blank characters"})
     return key
 
 
@@ -196,7 +193,7 @@ def api_view(
                     },
                     status=422,
                 )
-            except Exception as error:  # noqa: BLE001 - translated, never leaked
+            except Exception as error:
                 return error_response(request, error)
 
         wrapper.__name__ = view.__name__
@@ -273,7 +270,7 @@ def _database_health() -> str:
         with connections["default"].cursor() as cursor:
             cursor.execute("SELECT 1")
         return HealthStatus.OK
-    except Exception:  # noqa: BLE001 - a probe reports, it does not raise
+    except Exception:
         return HealthStatus.FAILING
 
 
@@ -294,9 +291,7 @@ def metrics_endpoint(request: HttpRequest) -> HttpResponse:
     """
     snapshot = metrics.snapshot()
     snapshot["rates"] = {
-        "provider_error_rate": metrics.rate(
-            MetricName.PROVIDER_ERRORS, MetricName.PROVIDER_CALLS
-        ),
+        "provider_error_rate": metrics.rate(MetricName.PROVIDER_ERRORS, MetricName.PROVIDER_CALLS),
         "webhook_rejection_rate": metrics.rate(
             MetricName.WEBHOOK_REJECTED, MetricName.WEBHOOK_RECEIVED
         ),
@@ -337,9 +332,7 @@ def payments_collection(request: HttpRequest) -> HttpResponse:
 
     # --- trusted, server-side derivation (§65) -------------------------
     with scoped() as uow:
-        order = orders.get_payable(
-            uow.txn, tenant_id=tenant.tenant_id, order_id=order_id
-        )
+        order = orders.get_payable(uow.txn, tenant_id=tenant.tenant_id, order_id=order_id)
 
     amount = order.amount  # authoritative; never from the client
     customer_id = order.customer_id or (
@@ -379,9 +372,7 @@ def payments_collection(request: HttpRequest) -> HttpResponse:
         # A concurrent or repeated request owns this key: return the original
         # payment rather than creating a second one.
         with scoped() as uow:
-            existing = uow.payments.get_by_idempotency_key(
-                uow.txn, tenant.tenant_id, key
-            )
+            existing = uow.payments.get_by_idempotency_key(uow.txn, tenant.tenant_id, key)
         if existing is None:
             from payment_core.exceptions import IdempotencyConflictError
 
@@ -539,9 +530,7 @@ def reconciliation_trigger(request: HttpRequest) -> HttpResponse:
     )
     config = services.build_reconciliation_config()
     if body.get("stale_after_seconds"):
-        config = replace(
-            config, stale_after=timedelta(seconds=int(body["stale_after_seconds"]))
-        )
+        config = replace(config, stale_after=timedelta(seconds=int(body["stale_after_seconds"])))
     if body.get("limit"):
         config = replace(config, batch_limit=int(body["limit"]))
 

@@ -44,26 +44,28 @@ rather than a missing filter.
 
 Framework-free: stdlib only.
 """
+
 from __future__ import annotations
 
 import inspect
 import threading
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Callable, Iterable, Iterator, Sequence
+from typing import Any
 from uuid import UUID
 
 __all__ = [
+    "CrossTenantAccessError",
     "Scope",
     "TenantContext",
     "TenantContextRequiredError",
-    "CrossTenantAccessError",
     "TenantScopedRepository",
     "TenantScopedUnitOfWork",
     "current_tenant",
-    "tenant_scope",
     "require_same_tenant",
+    "tenant_scope",
 ]
 
 
@@ -87,8 +89,7 @@ class TenantContextRequiredError(Exception):
     def __init__(self, detail: str = "") -> None:
         super().__init__(
             "No tenant context is established. Every tenant-scoped query must "
-            "run inside an explicit TenantContext; there is no unscoped mode. "
-            + detail
+            "run inside an explicit TenantContext; there is no unscoped mode. " + detail
         )
 
 
@@ -153,8 +154,7 @@ class TenantContext:
             )
         if self.tenant_id is None and not self.allow_cross_tenant:
             raise ValueError(
-                "tenant_id is required unless this is an explicitly "
-                "cross-tenant PLATFORM context."
+                "tenant_id is required unless this is an explicitly cross-tenant PLATFORM context."
             )
         if self.tenant_id is not None and not isinstance(self.tenant_id, UUID):
             raise TypeError("tenant_id must be a UUID")
@@ -165,12 +165,12 @@ class TenantContext:
             )
 
     @classmethod
-    def for_tenant(cls, tenant_id: UUID, **kwargs: Any) -> "TenantContext":
+    def for_tenant(cls, tenant_id: UUID, **kwargs: Any) -> TenantContext:
         """The ordinary case: one tenant acting on its own data."""
         return cls(tenant_id=tenant_id, scope=Scope.TENANT, **kwargs)
 
     @classmethod
-    def crossing_tenants(cls, *, actor_id: str) -> "TenantContext":
+    def crossing_tenants(cls, *, actor_id: str) -> TenantContext:
         """A platform operator explicitly acting across tenants.
 
         Reserved for platform administration and reconciliation sweeps. It is a
@@ -191,9 +191,7 @@ class TenantContext:
             return False
         return owner_tenant_id == self.tenant_id
 
-    def require(
-        self, entity_type: str, entity_id: object, owner_tenant_id: object
-    ) -> None:
+    def require(self, entity_type: str, entity_id: object, owner_tenant_id: object) -> None:
         """Raise unless this context owns the named entity."""
         if not self.owns(owner_tenant_id):
             raise CrossTenantAccessError(
@@ -418,9 +416,7 @@ class TenantScopedRepository:
         if result is None or isinstance(result, (bool, int, str, bytes, UUID)):
             return result
         if isinstance(result, (list, tuple)):
-            return type(result)(
-                self._verify_one(item, tenant_argument_checked) for item in result
-            )
+            return type(result)(self._verify_one(item, tenant_argument_checked) for item in result)
         return self._verify_one(result, tenant_argument_checked)
 
     def _verify_one(self, entity: Any, tenant_argument_checked: bool) -> Any:
@@ -428,9 +424,7 @@ class TenantScopedRepository:
             # Its tenant was the (already verified) call argument — e.g. an
             # AuditEvent, which carries no tenant field of its own.
             return entity
-        return require_same_tenant(
-            self._context, entity, entity_type=self._entity_type
-        )
+        return require_same_tenant(self._context, entity, entity_type=self._entity_type)
 
 
 class TenantScopedUnitOfWork:
@@ -453,9 +447,7 @@ class TenantScopedUnitOfWork:
 
     def __init__(self, uow: object, context: TenantContext) -> None:
         if not isinstance(context, TenantContext):
-            raise TenantContextRequiredError(
-                "TenantScopedUnitOfWork requires a TenantContext."
-            )
+            raise TenantContextRequiredError("TenantScopedUnitOfWork requires a TenantContext.")
         self._uow = uow
         self._context = context
         for name in self._REPOSITORIES:
@@ -474,7 +466,7 @@ class TenantScopedUnitOfWork:
     def txn(self) -> Any:
         return self._uow.txn
 
-    def __enter__(self) -> "TenantScopedUnitOfWork":
+    def __enter__(self) -> TenantScopedUnitOfWork:
         self._uow.__enter__()
         return self
 

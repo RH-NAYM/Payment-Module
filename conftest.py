@@ -8,8 +8,9 @@ Imported rather than registered via ``pytest_plugins``: pytest also auto-loads
 ``fastapi_gateway/tests/conftest.py`` as a conftest for that directory, and
 registering the same module as a plugin too makes pytest refuse to start.
 """
+
 from __future__ import annotations
 
-from fastapi_gateway.tests.conftest import harness  # noqa: F401  (a fixture)
+from fastapi_gateway.tests.conftest import harness
 
 __all__ = ["harness"]

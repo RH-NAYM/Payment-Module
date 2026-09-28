@@ -10,6 +10,7 @@ Proves the acceptance criteria:
   are exercised;
 * refund reconciliation finds a stuck ``REFUND_PENDING`` payment.
 """
+
 from __future__ import annotations
 
 import threading
@@ -26,21 +27,21 @@ from payment_core.domain.enums import (
     TransactionType,
 )
 from payment_core.money import Money
+from payment_core.ports.payment_provider import Capability, NotSupportedError
 from payment_core.providers.mock import (
     MockCreatePaymentRequest,
     MockProvider,
     MockProviderError,
     SimulationMode,
 )
-from payment_core.ports.payment_provider import Capability, NotSupportedError
 from payment_core.services.reconciliation import (
     DEFAULT_SCAN_STATUSES,
     ReconciliationConfig,
     ReconciliationEngine,
 )
 from payment_core.services.refund_service import (
-    MissingIdempotencyKeyError,
     NON_CONSUMING_REFUND_STATUSES,
+    MissingIdempotencyKeyError,
     RefundCeilingExceeded,
     RefundNotAllowedError,
     RefundService,
@@ -179,9 +180,7 @@ class ValidationTests(unittest.TestCase):
     def test_currency_mismatch_is_rejected(self):
         harness = _Harness()
         with self.assertRaises(ValueError):
-            harness.service.validate_refundable(
-                harness.payment, Money(Decimal("10.00"), "USD"), []
-            )
+            harness.service.validate_refundable(harness.payment, Money(Decimal("10.00"), "USD"), [])
 
     def test_missing_payment_is_reported(self):
         harness = _Harness()
@@ -207,9 +206,7 @@ class FullAndPartialRefundTests(unittest.TestCase):
         self.assertEqual(outcome.refund.status, RefundStatus.COMPLETED)
         self.assertEqual(harness.local().status, PaymentStatus.REFUNDED)
         self.assertTrue(outcome.is_full_refund)
-        self.assertEqual(
-            outcome.transition, (PaymentStatus.REFUND_PENDING, PaymentStatus.REFUNDED)
-        )
+        self.assertEqual(outcome.transition, (PaymentStatus.REFUND_PENDING, PaymentStatus.REFUNDED))
 
     def test_single_partial_refund_moves_to_partially_refunded(self):
         harness = _Harness()
@@ -240,9 +237,7 @@ class FullAndPartialRefundTests(unittest.TestCase):
         harness.refund("30.00", "led-1")
         harness.refund("70.00", "led-2")
         types = [t.type for t in harness.store.transactions]
-        self.assertEqual(
-            types, [TransactionType.PARTIAL_REFUND, TransactionType.REFUND]
-        )
+        self.assertEqual(types, [TransactionType.PARTIAL_REFUND, TransactionType.REFUND])
         self.assertEqual(
             sum(t.amount.amount for t in harness.store.transactions), Decimal("100.00")
         )
@@ -251,9 +246,7 @@ class FullAndPartialRefundTests(unittest.TestCase):
         harness = _Harness()
         harness.refund("30.00", "aud-1")
         harness.refund("20.00", "aud-2")
-        refund_audits = [
-            a for a in harness.store.audit_events if a.action is AuditAction.REFUNDED
-        ]
+        refund_audits = [a for a in harness.store.audit_events if a.action is AuditAction.REFUNDED]
         self.assertEqual(len(refund_audits), 2)
         self.assertEqual(
             [dict(a.details)["amount"] for a in refund_audits],
@@ -309,9 +302,7 @@ class OverRefundTests(unittest.TestCase):
         stored = harness.refunds()[0]
         from dataclasses import replace
 
-        harness.store.refunds[stored.refund_id] = replace(
-            stored, status=RefundStatus.FAILED
-        )
+        harness.store.refunds[stored.refund_id] = replace(stored, status=RefundStatus.FAILED)
         # The full amount is refundable again.
         self.assertEqual(refund_headroom(CAPTURED, harness.refunds()), CAPTURED)
 
@@ -333,7 +324,7 @@ class OverRefundTests(unittest.TestCase):
             barrier.wait()
             try:
                 results.append(harness.refund("60.00", key))
-            except Exception as exc:  # noqa: BLE001 - asserted below
+            except Exception as exc:
                 errors.append(exc)
 
         threads = [
@@ -364,7 +355,7 @@ class OverRefundTests(unittest.TestCase):
             barrier.wait()
             try:
                 harness.refund("30.00", f"many-{n}")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 errors.append(exc)
 
         threads = [threading.Thread(target=attempt, args=(n,)) for n in range(5)]
@@ -409,9 +400,7 @@ class IdempotencyTests(unittest.TestCase):
         harness.refund("30.00", "idem-3")
         self.assertEqual(harness.local().status, status_after_first)
         transitions = [
-            a
-            for a in harness.store.audit_events
-            if a.action is AuditAction.STATE_TRANSITION
+            a for a in harness.store.audit_events if a.action is AuditAction.STATE_TRANSITION
         ]
         self.assertEqual(len(transitions), 2, "one REFUND_PENDING + one settle")
 

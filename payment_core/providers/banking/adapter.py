@@ -43,11 +43,12 @@ specification:
 
 See ``docs/09_PROVIDER_INTEGRATION.md``.
 """
+
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Mapping
 
 from payment_core.money import Money
 from payment_core.ports import Capability
@@ -60,11 +61,11 @@ from payment_core.providers.config import (
 from payment_core.services.retry_engine import RetryPolicy
 
 __all__ = [
+    "SUGGESTED_RECONCILIATION_THRESHOLD",
+    "BankTransferRequest",
+    "Banking",
     "BankingProvider",
     "BankingProviderConfig",
-    "BankTransferRequest",
-    "SUGGESTED_RECONCILIATION_THRESHOLD",
-    "Banking",
 ]
 
 _TODO = "TODO(REQUIRES OFFICIAL PROVIDER DOCUMENTATION)"
@@ -158,9 +159,7 @@ class BankingProvider(BasePaymentProvider):
         }
     )
 
-    def __init__(
-        self, config: ProviderConfig | None = None, http_client: object = None
-    ) -> None:
+    def __init__(self, config: ProviderConfig | None = None, http_client: object = None) -> None:
         """
         :param config: this adapter's configuration. Defaults to the environment.
         :param http_client: the **shared** async HTTP client (§35), injected so every
@@ -238,13 +237,9 @@ class BankingProvider(BasePaymentProvider):
         never a re-read of the notification.
         """
         self.require_supported(Capability.VERIFY_PAYMENT)
-        raise NotImplementedError(
-            f"{_TODO}: bank server-to-server verification inquiry."
-        )
+        raise NotImplementedError(f"{_TODO}: bank server-to-server verification inquiry.")
 
-    def verify_webhook(
-        self, *, payload: object, signature: str, timestamp: str
-    ) -> bool:
+    def verify_webhook(self, *, payload: object, signature: str, timestamp: str) -> bool:
         """TODO(REQUIRES OFFICIAL PROVIDER DOCUMENTATION)
 
         Raises rather than returning ``True``, which would accept forged

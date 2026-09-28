@@ -12,21 +12,55 @@ Two things the routes *do* own, because they are HTTP concerns:
 * **Authorization placement.** Each route declares the permission it needs as a
   dependency, so it appears in the signature and in the OpenAPI document.
 """
+
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
-from typing import Annotated, Callable
+from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Path, Request, status
 
+from fastapi_gateway.app.dependencies import (
+    SettingsDep,
+    TenantDep,
+    enforce_tenant_rate_limit,
+    get_order_repository,
+    get_provider,
+    get_reconciliation_config,
+    get_refund_service,
+    get_scoped_uow_factory,
+    get_webhook_pipeline,
+    require,
+)
+from fastapi_gateway.app.repositories.orders import SqlAlchemyOrderRepository
+from fastapi_gateway.app.schemas.payments import (
+    CreatePaymentRequest,
+    CreateRefundRequest,
+    ErrorOut,
+    PaymentOut,
+    ReconciliationReportOut,
+    ReconciliationRequest,
+    RefundOut,
+    WebhookAck,
+)
+from payment_core.contracts.api_v1 import (
+    payment_to_dict,
+    reconciliation_report_to_dict,
+    refund_to_dict,
+    webhook_ack_to_dict,
+)
+from payment_core.contracts.checkout import ProviderNotEnabledError
 from payment_core.domain.enums import PaymentStatus
 from payment_core.domain.payment import Payment
 from payment_core.money import Money
 from payment_core.ports.payment_provider import Capability, require_supported
 from payment_core.ports.repositories import UnitOfWork
+from payment_core.security.rate_limit import EndpointCategory
 from payment_core.security.rbac import Permission
+from payment_core.services.idempotent_operations import IdempotentOperation
 from payment_core.services.reconciliation import (
     ReconciliationConfig,
     ReconciliationEngine,
@@ -40,43 +74,7 @@ from payment_core.services.repository_workflows import (
     PaymentNotFoundError,
     create_payment_idempotently,
 )
-from payment_core.services.idempotent_operations import IdempotentOperation
 from payment_core.services.webhook_pipeline import WebhookPipeline, WebhookRequest
-
-from payment_core.security.rate_limit import EndpointCategory
-
-from fastapi_gateway.app.dependencies import (
-    ActorDep,
-    SettingsDep,
-    TenantDep,
-    enforce_tenant_rate_limit,
-    get_order_repository,
-    get_provider,
-    get_reconciliation_config,
-    get_refund_service,
-    get_scoped_uow_factory,
-    get_uow_factory,
-    get_webhook_pipeline,
-    require,
-)
-from payment_core.contracts.api_v1 import (
-    payment_to_dict,
-    reconciliation_report_to_dict,
-    refund_to_dict,
-    webhook_ack_to_dict,
-)
-from payment_core.contracts.checkout import ProviderNotEnabledError
-from fastapi_gateway.app.repositories.orders import SqlAlchemyOrderRepository
-from fastapi_gateway.app.schemas.payments import (
-    CreatePaymentRequest,
-    CreateRefundRequest,
-    ErrorOut,
-    PaymentOut,
-    ReconciliationReportOut,
-    ReconciliationRequest,
-    RefundOut,
-    WebhookAck,
-)
 
 __all__ = ["router"]
 
@@ -131,9 +129,7 @@ async def create_payment(
 
     # --- trusted, server-side derivation (§65) -------------------------
     with scoped_uow() as uow:
-        order = orders.get_payable(
-            uow.txn, tenant_id=tenant.tenant_id, order_id=body.order_id
-        )
+        order = orders.get_payable(uow.txn, tenant_id=tenant.tenant_id, order_id=body.order_id)
 
     amount = order.amount  # authoritative; never from the client
     customer_id = order.customer_id or body.customer_id
@@ -171,9 +167,7 @@ async def create_payment(
     if outcome.payment is None:
         # A concurrent or repeated request owns this key. Return the original
         # payment rather than creating a second one (§11).
-        existing = _find_by_idempotency_key(
-            scoped_uow, tenant.tenant_id, body.idempotency_key
-        )
+        existing = _find_by_idempotency_key(scoped_uow, tenant.tenant_id, body.idempotency_key)
         if existing is None:
             from payment_core.exceptions import IdempotencyConflictError
 
@@ -269,9 +263,7 @@ async def create_refund(
         reason=body.reason,
         initiated_by=getattr(actor, "actor_id", None),
     )
-    return RefundOut(
-        **refund_to_dict(outcome.refund, payment_status=outcome.payment.status.value)
-    )
+    return RefundOut(**refund_to_dict(outcome.refund, payment_status=outcome.payment.status.value))
 
 
 # ---------------------------------------------------------------------------
@@ -301,9 +293,7 @@ async def receive_webhook(
     retry a notification we have already decided is invalid, forever. The verdict
     is in the body and in the audit trail.
     """
-    tenant_id = getattr(request.state, "webhook_tenant_id", None) or _tenant_hint(
-        request
-    )
+    tenant_id = getattr(request.state, "webhook_tenant_id", None) or _tenant_hint(request)
     payload = await _webhook_payload(request)
     outcome = pipeline.process(
         WebhookRequest(
@@ -390,14 +380,10 @@ async def trigger_reconciliation(
 
     effective = config
     if body.stale_after_seconds is not None:
-        effective = replace(
-            effective, stale_after=timedelta(seconds=body.stale_after_seconds)
-        )
+        effective = replace(effective, stale_after=timedelta(seconds=body.stale_after_seconds))
     if body.limit is not None:
         effective = replace(effective, batch_limit=body.limit)
 
-    engine = ReconciliationEngine(
-        uow_factory=scoped_uow, provider=provider, config=effective
-    )
+    engine = ReconciliationEngine(uow_factory=scoped_uow, provider=provider, config=effective)
     report = engine.run_batch(tenant_id=tenant.tenant_id)
     return ReconciliationReportOut(**reconciliation_report_to_dict(report))

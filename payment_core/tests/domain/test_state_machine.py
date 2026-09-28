@@ -18,11 +18,11 @@ from uuid import uuid4
 
 from payment_core.domain import (
     ALL_STATES,
+    TRANSITIONS,
     InvalidStateTransitionError,
     Payment,
     PaymentStateMachine,
     PaymentStatus,
-    TRANSITIONS,
 )
 from payment_core.domain.enums import AuditAction
 from payment_core.money import Money
@@ -40,9 +40,19 @@ def make_payment(status: PaymentStatus) -> Payment:
 
 class StatePresenceTest(unittest.TestCase):
     REQUIRED_13 = {
-        "CREATED", "INITIATED", "PENDING", "AUTHORIZED", "CAPTURED",
-        "COMPLETED", "FAILED", "CANCELLED", "EXPIRED", "REFUND_PENDING",
-        "PARTIALLY_REFUNDED", "REFUNDED", "DISPUTED",
+        "CREATED",
+        "INITIATED",
+        "PENDING",
+        "AUTHORIZED",
+        "CAPTURED",
+        "COMPLETED",
+        "FAILED",
+        "CANCELLED",
+        "EXPIRED",
+        "REFUND_PENDING",
+        "PARTIALLY_REFUNDED",
+        "REFUNDED",
+        "DISPUTED",
     }
 
     def test_all_13_states_are_represented(self) -> None:
@@ -100,15 +110,17 @@ class InvalidTransitionTest(unittest.TestCase):
 
     def test_terminal_states_reject_further_transitions(self) -> None:
         sm = PaymentStateMachine()
-        for terminal in (PaymentStatus.REFUNDED, PaymentStatus.CANCELLED,
-                         PaymentStatus.EXPIRED, PaymentStatus.FAILED):
+        for terminal in (
+            PaymentStatus.REFUNDED,
+            PaymentStatus.CANCELLED,
+            PaymentStatus.EXPIRED,
+            PaymentStatus.FAILED,
+        ):
             self.assertTrue(sm.is_terminal(terminal))
             self.assertEqual(TRANSITIONS[terminal], frozenset())
             p = make_payment(terminal)
             for target in set(PaymentStatus) - {terminal}:
-                with self.assertRaises(
-                    InvalidStateTransitionError, msg=f"{terminal} -> {target}"
-                ):
+                with self.assertRaises(InvalidStateTransitionError, msg=f"{terminal} -> {target}"):
                     sm.transition(p, target)
 
     def test_representative_invalid_transitions(self) -> None:
@@ -166,7 +178,8 @@ class TransitionSemanticsTest(unittest.TestCase):
     def test_transition_rejects_non_enum_current(self) -> None:
         sm = PaymentStateMachine()
         bad = dataclasses.replace(
-            make_payment(PaymentStatus.CREATED), status="COMPLETED"  # type: ignore[arg-type]
+            make_payment(PaymentStatus.CREATED),
+            status="COMPLETED",  # type: ignore[arg-type]
         )
         with self.assertRaises(TypeError):
             sm.transition(bad, PaymentStatus.COMPLETED)

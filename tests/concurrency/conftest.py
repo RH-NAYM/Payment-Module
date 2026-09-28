@@ -27,16 +27,18 @@ The Django-side repositories satisfy the *same* ports (verified by
 second cluster here — the logic under test is the shared, framework-agnostic
 core, not the thin ORM mapper.
 """
+
 from __future__ import annotations
 
+import contextlib
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Callable, Optional
+from datetime import UTC, datetime, timezone
+from typing import Optional
 from uuid import uuid4
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # Backend resolution (env URL -> Testcontainers -> skip)
@@ -48,15 +50,15 @@ class DbBackend:
     """A real PostgreSQL endpoint plus an optional stop callable."""
 
     url: str
-    stop: Optional[Callable[[], None]] = None
+    stop: Callable[[], None] | None = None
 
 
-def _from_env() -> Optional[DbBackend]:
+def _from_env() -> DbBackend | None:
     url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
     return DbBackend(url) if url else None
 
 
-def _from_testcontainers() -> Optional[DbBackend]:
+def _from_testcontainers() -> DbBackend | None:
     try:
         from testcontainers.postgres import PostgresContainer
     except Exception:  # testcontainers not installed
@@ -69,12 +71,12 @@ def _from_testcontainers() -> Optional[DbBackend]:
         return None
 
 
-_BACKEND: Optional[DbBackend] = None
+_BACKEND: DbBackend | None = None
 _BACKEND_RESOLVED = False
 _BACKEND_WE_OWN = False
 
 
-def _get_backend() -> Optional[DbBackend]:
+def _get_backend() -> DbBackend | None:
     """Resolve the database backend exactly once (lazy) and cache it."""
     global _BACKEND, _BACKEND_RESOLVED, _BACKEND_WE_OWN
     if not _BACKEND_RESOLVED:
@@ -93,10 +95,9 @@ def _teardown_owned_backend():
     yield
     global _BACKEND, _BACKEND_WE_OWN
     if _BACKEND_WE_OWN and _BACKEND is not None:
-        try:
+        # Best-effort: a container that already died must not fail the test session.
+        with contextlib.suppress(Exception):
             _BACKEND.stop()
-        except Exception:
-            pass
         _BACKEND = None
         _BACKEND_WE_OWN = False
 
@@ -128,8 +129,8 @@ def db():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session, sessionmaker
 
+    import fastapi_gateway.app.infrastructure.db.models as _models
     from fastapi_gateway.app.infrastructure.db.base import Base
-    import fastapi_gateway.app.infrastructure.db.models as _models  # noqa: F401
     from fastapi_gateway.app.infrastructure.db.models import Currency, Tenant
 
     backend = _get_backend()
@@ -148,7 +149,7 @@ def db():
     )
 
     tenant_id = uuid4()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     session = session_factory()
     session.add(
         Currency(
@@ -181,4 +182,3 @@ def db():
 
     Base.metadata.drop_all(engine)
     engine.dispose()
-

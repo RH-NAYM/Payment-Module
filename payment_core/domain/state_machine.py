@@ -31,19 +31,17 @@ master spec Section 8 / Section 9):
 from __future__ import annotations
 
 from dataclasses import replace
-from uuid import uuid4
 
-from payment_core.domain.audit_event import AuditEvent
 from payment_core.domain.clock import utcnow
-from payment_core.domain.enums import AuditAction, PaymentStatus
+from payment_core.domain.enums import PaymentStatus
 from payment_core.domain.payment import Payment
 from payment_core.exceptions import InvalidStateTransitionError
 
 __all__ = [
-    "PaymentStateMachine",
-    "TRANSITIONS",
-    "TERMINAL_STATES",
     "ALL_STATES",
+    "TERMINAL_STATES",
+    "TRANSITIONS",
+    "PaymentStateMachine",
 ]
 # ---------------------------------------------------------------------------
 # Explicit transition table
@@ -155,10 +153,12 @@ TERMINAL_STATES: frozenset[PaymentStatus] = frozenset(
 
 # Complete set of states this machine knows about (the 13 Section 8 states).
 ALL_STATES: frozenset[PaymentStatus] = frozenset(PaymentStatus)
-assert ALL_STATES == frozenset(TRANSITIONS.keys()), (
+assert ALL_STATES == frozenset(TRANSITIONS.keys()), (  # noqa: S101
     "TRANSITIONS must cover exactly the PaymentStatus states — every state "
     "represented, none undocumented."
 )
+
+
 class PaymentStateMachine:
     """Validates and performs explicit payment state transitions."""
 
@@ -178,9 +178,7 @@ class PaymentStateMachine:
     def allowed_transitions(self, current: PaymentStatus) -> frozenset[PaymentStatus]:
         """Return the explicit set of states reachable from ``current``."""
         if not isinstance(current, PaymentStatus):
-            raise TypeError(
-                f"current must be a PaymentStatus, got {type(current).__name__}"
-            )
+            raise TypeError(f"current must be a PaymentStatus, got {type(current).__name__}")
         return TRANSITIONS[current]
 
     def is_terminal(self, state: PaymentStatus) -> bool:
@@ -218,9 +216,7 @@ class PaymentStateMachine:
         current = payment.status
 
         if not isinstance(current, PaymentStatus):
-            raise TypeError(
-                f"payment.status must be a PaymentStatus, got {type(current).__name__}"
-            )
+            raise TypeError(f"payment.status must be a PaymentStatus, got {type(current).__name__}")
         if not isinstance(target, PaymentStatus):
             raise TypeError(
                 f"target must be a PaymentStatus, got {type(target).__name__}. "

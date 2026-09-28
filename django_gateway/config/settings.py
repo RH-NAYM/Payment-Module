@@ -126,8 +126,12 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # The SAME formatter the FastAPI gateway uses, so both services emit one field set
 # (queryable across them) and — more importantly — both inherit one redaction
 # implementation rather than two that could drift.
-from payment_core.services.observability import configure_logging as _configure_logging  # noqa: E402
-from django_gateway.config.gateway_settings import get_gateway_settings as _gateway_settings  # noqa: E402
+from django_gateway.config.gateway_settings import (
+    get_gateway_settings as _gateway_settings,
+)
+from payment_core.services.observability import (
+    configure_logging as _configure_logging,
+)
 
 _settings = _gateway_settings()
 _configure_logging(

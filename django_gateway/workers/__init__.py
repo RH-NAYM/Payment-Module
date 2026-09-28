@@ -169,7 +169,7 @@ def celery_app():  # pragma: no cover - requires Celery and a broker
     Separate from import time so the module stays importable without Celery, and so
     a test run never tries to reach a broker.
     """
-    from celery import Celery  # type: ignore[import-not-found]
+    from celery import Celery
 
     settings = get_gateway_settings()
     app = Celery("payment_gateway", broker=settings.CELERY_BROKER_URL)

@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from payment_core.exceptions import ConfigurationError
+
 if TYPE_CHECKING:  # import-time-free: the annotation is only needed by type checkers
     from payment_core.services.idempotent_operations import IdempotentOperation
 
@@ -110,3 +112,29 @@ class IdempotencyService:
         would read as "no prior request" and then process a duplicate.
         """
         raise NotImplementedError
+
+
+def require_idempotency_service(
+    service: IdempotencyService | None,
+) -> IdempotencyService:
+    """The configured idempotency service, refusing to run without one.
+
+    Payment creation is only exactly-once because the idempotency record is claimed
+    atomically first (see
+    :func:`payment_core.services.repository_workflows.create_payment_idempotently`,
+    which calls ``check_or_create`` unconditionally). A deployment that never
+    registered a service would otherwise fail with an ``AttributeError`` on every
+    request, or — worse, if the call were made conditional — silently create a second
+    payment for a retried request.
+
+    Both gateways read the service from their own application state, so the check
+    lives here and is shared rather than re-derived on each side.
+
+    :raises ConfigurationError: if no service is configured.
+    """
+    if service is None:
+        raise ConfigurationError(
+            "No idempotency service is configured; payment creation cannot be made "
+            "exactly-once without one and will not proceed."
+        )
+    return service

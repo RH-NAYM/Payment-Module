@@ -48,17 +48,17 @@ class PrecisionEnforcementTest(unittest.TestCase):
 
     def test_rejects_float_construction(self) -> None:
         with self.assertRaises(TypeError):
-            Money(float("10.50"), "BDT")
+            Money(float("10.50"), "BDT")  # type: ignore[arg-type]  # deliberately wrong: the rejection is the test
 
     def test_rejects_float_literal(self) -> None:
         with self.assertRaises(TypeError):
-            Money(10.50, "BDT")
+            Money(10.50, "BDT")  # type: ignore[arg-type]  # deliberately wrong: the rejection is the test
 
     def test_rejects_bare_int_and_bool(self) -> None:
         with self.assertRaises(TypeError):
-            Money(10, "BDT")
+            Money(10, "BDT")  # type: ignore[arg-type]  # deliberately wrong: the rejection is the test
         with self.assertRaises(TypeError):
-            Money(True, "BDT")
+            Money(True, "BDT")  # type: ignore[arg-type]  # deliberately wrong: the rejection is the test
 
     def test_accepts_decimal(self) -> None:
         m = Money(Decimal("10.00"), "BDT")

@@ -100,12 +100,24 @@ disallow_incomplete_defs = true
 
 # Test modules build deliberately partial fakes and call things wrongly on purpose.
 [[tool.mypy.overrides]]
-module = ["payment_core.tests.*", "fastapi_gateway.tests.*", "django_gateway.tests.*", "tests.*"]
+module = [
+    "payment_core.tests.*",
+    "fastapi_gateway.tests.*",
+    "django_gateway.tests.*",
+]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 check_untyped_defs = false
 
 # Third-party packages that ship no type information.
+#
+# Django is included deliberately. It ships no py.typed marker, and the optional
+# `django-stubs` package is not adopted here: it requires its own mypy plugin and
+# would report a large number of new errors in the ORM models, which is a separate
+# piece of work from getting the gate running. The consequence is honest and bounded
+# — calls into Django's own API are unchecked, while everything the gateway builds on
+# top of payment_core is checked normally.
+# TODO(DEPENDENCY DECISION): adopt django-stubs to type the ORM layer as well.
 [[tool.mypy.overrides]]
-module = ["psycopg2.*", "celery.*", "arq.*", "alembic.*"]
+module = ["psycopg2.*", "alembic.*", "django.*"]
 ignore_missing_imports = true

@@ -21,6 +21,10 @@ continues — identical observable behaviour to the SQLAlchemy side.
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
+from types import TracebackType
+from typing import Any
+
 from django.db import transaction
 
 from django_gateway.apps.audit.repositories import DjangoAuditEventRepository
@@ -41,7 +45,9 @@ class DjangoUnitOfWork:
 
     def __init__(self, using: str = "default") -> None:
         self._using = using
-        self._atomic = None
+        # Django ships no type information, so the atomic block is typed as the
+        # context manager it is rather than left bare.
+        self._atomic: AbstractContextManager[Any] | None = None
         self.payments = DjangoPaymentRepository()
         self.transactions = DjangoTransactionRepository()
         self.refunds = DjangoRefundRepository()
@@ -61,15 +67,23 @@ class DjangoUnitOfWork:
         self._atomic.__enter__()
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback) -> bool:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        atomic = self._atomic
+        if atomic is None:
+            raise RuntimeError("UnitOfWork exited without being entered")
         try:
             if exc_type is not None:
                 # atomic() rolls back here, then re-raises: never swallow.
-                self._atomic.__exit__(exc_type, exc_value, traceback)
-                return False
+                atomic.__exit__(exc_type, exc_value, traceback)
+                return None
             # Commits on clean exit — or rolls back if rollback() marked it.
-            self._atomic.__exit__(None, None, None)
-            return False
+            atomic.__exit__(None, None, None)
+            return None
         finally:
             self._atomic = None
 

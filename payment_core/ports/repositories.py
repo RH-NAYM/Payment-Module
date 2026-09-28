@@ -273,14 +273,43 @@ class UnitOfWork(Protocol):
     apply → audit → commit identically on both frameworks.
     """
 
-    txn: object
-    payments: PaymentRepository
-    transactions: TransactionRepository
-    refunds: RefundRepository
-    idempotency: IdempotencyRepository
-    webhook_events: WebhookEventRepository
-    audit_events: AuditEventRepository
-    reconciliations: ReconciliationRecordRepository
+    # Read-only properties rather than plain attributes. Two reasons, both
+    # deliberate: a unit of work's repositories must not be swappable mid-transaction,
+    # and a Protocol *attribute* is invariant, so declaring them as attributes would
+    # reject an implementation whose ``payments`` is a concrete
+    # ``SqlAlchemyPaymentRepository`` instead of the port type itself — which is every
+    # real implementation.
+    @property
+    def payments(self) -> PaymentRepository: ...
+
+    @property
+    def transactions(self) -> TransactionRepository: ...
+
+    @property
+    def refunds(self) -> RefundRepository: ...
+
+    @property
+    def idempotency(self) -> IdempotencyRepository: ...
+
+    @property
+    def webhook_events(self) -> WebhookEventRepository: ...
+
+    @property
+    def audit_events(self) -> AuditEventRepository: ...
+
+    @property
+    def reconciliations(self) -> ReconciliationRecordRepository: ...
+
+    @property
+    def txn(self) -> Txn:
+        """The framework transaction handle for this unit of work.
+
+        A read-only property rather than a plain attribute: the concrete
+        implementations expose it as one (and raise if the unit of work has not been
+        entered), and a Protocol attribute would require it to be settable, which
+        would let a caller swap the handle mid-transaction.
+        """
+        ...
 
     def __enter__(self) -> UnitOfWork: ...
     def __exit__(

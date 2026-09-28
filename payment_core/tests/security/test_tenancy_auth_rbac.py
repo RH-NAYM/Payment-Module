@@ -226,7 +226,7 @@ class CrossTenantIsolationTests(unittest.TestCase):
 
     def test_a_scoped_repository_cannot_be_built_without_a_context(self):
         with self.assertRaises(TenantContextRequiredError):
-            TenantScopedRepository(object(), None)  # type: ignore[arg-type]
+            TenantScopedRepository(object(), None)
 
     def test_unreviewed_repository_methods_are_not_silently_forwarded(self):
         scoped = TenantScopedRepository(FakeUnitOfWork(self.store).payments, self.context_b)
@@ -352,11 +352,11 @@ class RbacTests(unittest.TestCase):
     def test_a_typo_permission_raises_rather_than_passing(self):
         actor = Actor("a", roles={Role.SUPER_ADMIN})
         with self.assertRaises(TypeError):
-            require_permission(actor, "payment.refund")  # type: ignore[arg-type]
+            require_permission(actor, "payment.refund")
 
     def test_require_permission_rejects_a_non_actor(self):
         with self.assertRaises(TypeError):
-            require_permission(None, Permission.PAYMENT_READ)  # type: ignore[arg-type]
+            require_permission(None, Permission.PAYMENT_READ)
 
 
 # ===========================================================================

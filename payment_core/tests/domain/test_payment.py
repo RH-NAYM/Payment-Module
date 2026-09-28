@@ -38,7 +38,7 @@ class PaymentTest(unittest.TestCase):
             Payment(
                 payment_id=uuid4(),
                 merchant_id=uuid4(),
-                amount=Decimal("5.00"),
+                amount=Decimal("5.00"),  # type: ignore[arg-type]  # deliberately wrong: the rejection is the test
                 status=PaymentStatus.PENDING,
             )
 

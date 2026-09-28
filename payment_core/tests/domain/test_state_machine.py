@@ -186,8 +186,8 @@ class TransitionSemanticsTest(unittest.TestCase):
 
     def test_can_transition_returns_false_for_non_enum(self) -> None:
         sm = PaymentStateMachine()
-        self.assertFalse(sm.can_transition("CREATED", PaymentStatus.INITIATED))
-        self.assertFalse(sm.can_transition(PaymentStatus.CREATED, "INITIATED"))
+        self.assertFalse(sm.can_transition("CREATED", PaymentStatus.INITIATED))  # type: ignore[arg-type]  # deliberately wrong: the rejection is the test
+        self.assertFalse(sm.can_transition(PaymentStatus.CREATED, "INITIATED"))  # type: ignore[arg-type]  # deliberately wrong: the rejection is the test
 
     def test_no_status_setter_exists(self) -> None:
         # The state machine is the ONLY way to change status: the entity exposes

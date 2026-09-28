@@ -20,26 +20,29 @@ from dataclasses import dataclass, field
 __all__ = ["GatewaySettings", "get_gateway_settings"]
 
 
+# `if not raw` covers exactly the two cases these readers treat as "unset" — the
+# variable is absent (None) or is set to the empty string. A value of "0" or "false"
+# is a real setting and is parsed, not defaulted.
 def _int(name: str, default: int) -> int:
     raw = os.environ.get(name)
-    return int(raw) if raw not in (None, "") else default
+    return int(raw) if raw else default
 
 
 def _float(name: str, default: float) -> float:
     raw = os.environ.get(name)
-    return float(raw) if raw not in (None, "") else default
+    return float(raw) if raw else default
 
 
 def _bool(name: str, default: bool) -> bool:
     raw = os.environ.get(name)
-    if raw in (None, ""):
+    if not raw:
         return default
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
 def _str(name: str, default: str) -> str:
     raw = os.environ.get(name)
-    return raw if raw not in (None, "") else default
+    return raw if raw else default
 
 
 @dataclass(frozen=True)

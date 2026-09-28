@@ -43,5 +43,5 @@ class TransactionTest(unittest.TestCase):
                 merchant_id=uuid4(),
                 type=TransactionType.CAPTURE,
                 status=TransactionStatusCode.PENDING,
-                amount=100,
+                amount=100,  # type: ignore[arg-type]  # deliberately wrong: the rejection is the test
             )

@@ -9,6 +9,7 @@ the real error mapping all run.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -29,7 +30,7 @@ from fastapi_gateway.app.repositories.orders import (
 )
 from payment_core.money import Money
 from payment_core.providers.mock import MockCreatePaymentRequest, MockProvider, SimulationMode
-from payment_core.security.auth import hash_api_key
+from payment_core.security.auth import JwtService, hash_api_key
 from payment_core.security.rbac import Role
 from payment_core.security.tenancy import TenantContext
 from payment_core.tests.fakes import (
@@ -88,7 +89,7 @@ class Harness:
     provider: MockProvider
     orders: FakeOrderRepository
     tenant_id: UUID
-    jwt: object
+    jwt: JwtService
 
     def token(self, *, roles=(Role.ADMIN,), tenant_id: UUID | None = None) -> str:
         token, _ = self.jwt.issue(
@@ -114,7 +115,7 @@ class Harness:
 
 
 @pytest.fixture
-def harness() -> Harness:
+def harness() -> Iterator[Harness]:
     settings = Settings(
         ENVIRONMENT="test",
         JWT_SIGNING_KEY="x" * 48,
@@ -142,7 +143,9 @@ def harness() -> Harness:
     app.dependency_overrides[get_jwt_service] = lambda: jwt
     # The middleware builds its own JWT service, so pin the same instance there.
     for middleware in app.user_middleware:
-        if middleware.cls.__name__ == "AuthenticationMiddleware":
+        # Starlette types `.cls` as a middleware factory protocol, which has no
+        # declared __name__; at runtime it is the class we registered.
+        if middleware.cls.__name__ == "AuthenticationMiddleware":  # type: ignore[attr-defined]
             middleware.kwargs["jwt_service_factory"] = lambda request: jwt
 
     with TestClient(app, raise_server_exceptions=False) as client:

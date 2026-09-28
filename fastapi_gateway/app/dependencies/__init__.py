@@ -22,6 +22,7 @@ from fastapi import Depends, Request
 from fastapi_gateway.app.core.settings import Settings, get_settings
 from fastapi_gateway.app.repositories.orders import SqlAlchemyOrderRepository
 from fastapi_gateway.app.repositories.unit_of_work import SqlAlchemyUnitOfWork
+from payment_core.ports.payment_provider import PaymentProvider
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.security.auth import (
     ApiKeyStore,
@@ -46,6 +47,7 @@ from payment_core.security.tenancy import (
     TenantContextRequiredError,
     TenantScopedUnitOfWork,
 )
+from payment_core.services.idempotency import IdempotencyService
 from payment_core.services.reconciliation import ReconciliationConfig
 from payment_core.services.refund_service import RefundService
 from payment_core.services.replay_protection import ReplayProtection
@@ -88,7 +90,7 @@ def get_uow_factory() -> Callable[[], UnitOfWork]:
     return SqlAlchemyUnitOfWork
 
 
-def get_provider(request: Request):
+def get_provider(request: Request) -> PaymentProvider:
     """The provider adapter registered on the application.
 
     Resolved from application state (set at startup) rather than constructed here,
@@ -287,7 +289,7 @@ def get_scoped_uow_factory(
 # ---------------------------------------------------------------------------
 # payment_core services
 # ---------------------------------------------------------------------------
-def get_idempotency_service(request: Request):
+def get_idempotency_service(request: Request) -> IdempotencyService | None:
     """The idempotency service.
 
     PostgreSQL-backed in a real deployment (Redis is never the source of truth);
@@ -297,9 +299,9 @@ def get_idempotency_service(request: Request):
 
 
 def get_refund_service(
-    provider: Annotated[object, Depends(get_provider)],
+    provider: Annotated[PaymentProvider, Depends(get_provider)],
     scoped: Annotated[Callable[[], UnitOfWork], Depends(get_scoped_uow_factory)],
-    idempotency: Annotated[object, Depends(get_idempotency_service)],
+    idempotency: Annotated[IdempotencyService | None, Depends(get_idempotency_service)],
 ) -> RefundService:
     return RefundService(uow_factory=scoped, provider=provider, idempotency=idempotency)
 
@@ -307,7 +309,7 @@ def get_refund_service(
 def get_webhook_pipeline(
     settings: SettingsDep,
     request: Request,
-    provider: Annotated[object, Depends(get_provider)],
+    provider: Annotated[PaymentProvider, Depends(get_provider)],
     retry_policy: Annotated[RetryPolicy, Depends(get_retry_policy)],
     factory: Annotated[Callable[[], UnitOfWork], Depends(get_uow_factory)],
 ) -> WebhookPipeline:

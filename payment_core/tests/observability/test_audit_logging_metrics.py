@@ -386,7 +386,7 @@ class AuditServiceTests(unittest.TestCase):
             action=AuditAction.UPDATED, entity_type="Payment", entity_id=uuid4()
         )
         with self.assertRaises(dataclasses.FrozenInstanceError):
-            event.current_state = "tampered"  # type: ignore[misc]
+            event.current_state = "tampered"
 
     def test_a_caller_cannot_write_a_secret_into_the_trail(self):
         """The reason to funnel every writer through one service."""

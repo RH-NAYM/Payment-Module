@@ -44,7 +44,11 @@ from payment_core.domain.payment import Payment
 from payment_core.money import Money
 from payment_core.ports.payment_provider import Capability, require_supported
 from payment_core.security.rbac import Permission, require_permission
-from payment_core.security.tenancy import TenantContextRequiredError
+from payment_core.security.tenancy import (
+    TenantContextRequiredError,
+    require_tenant_id,
+)
+from payment_core.services.idempotency import require_idempotency_service
 from payment_core.services.idempotent_operations import IdempotentOperation
 from payment_core.services.observability import (
     HealthReport,
@@ -135,9 +139,20 @@ def _decimal(value: Any, field: str) -> Decimal:
         amount = Decimal(str(value))
     except (InvalidOperation, ValueError) as exc:
         raise ValidationFailed({field: "must be a decimal string"}) from exc
+    # Decimal() accepts "NaN", "sNaN" and "Infinity". Both then break the checks
+    # below rather than failing them: comparing a NaN raises InvalidOperation, and a
+    # non-finite value's exponent is a string ('n'/'F'), so negating it raises
+    # TypeError. Either way a malformed amount would surface as a 500 instead of a
+    # validation error, so non-finite values are rejected before any check uses them.
+    if not amount.is_finite():
+        raise ValidationFailed({field: "must be a finite decimal amount"})
     if amount <= 0:
         raise ValidationFailed({field: "must be greater than zero"})
-    if -amount.as_tuple().exponent > 2:
+    # `exponent` is an int for finite values and a marker string ('n'/'F') otherwise;
+    # the is_finite() check above already rejected the latter, and binding it here
+    # makes that guarantee visible rather than implied.
+    exponent = amount.as_tuple().exponent
+    if not isinstance(exponent, int) or -exponent > 2:
         raise ValidationFailed({field: "supports at most 2 decimal places"})
     return amount
 
@@ -327,12 +342,16 @@ def payments_collection(request: HttpRequest) -> HttpResponse:
     order_id = _uuid(body["order_id"], "order_id")
     key = _idempotency_key(body["idempotency_key"])
 
+    # This view writes tenant-owned rows, so a concrete tenant is required; a
+    # PLATFORM-scope context carries none (see require_tenant_id).
+    tenant_id = require_tenant_id(tenant)
+
     scoped = services.scoped_unit_of_work_factory(tenant)
     orders = services.get_order_repository()
 
     # --- trusted, server-side derivation (§65) -------------------------
     with scoped() as uow:
-        order = orders.get_payable(uow.txn, tenant_id=tenant.tenant_id, order_id=order_id)
+        order = orders.get_payable(uow.txn, tenant_id=tenant_id, order_id=order_id)
 
     amount = order.amount  # authoritative; never from the client
     customer_id = order.customer_id or (
@@ -345,7 +364,7 @@ def payments_collection(request: HttpRequest) -> HttpResponse:
     def build_payment() -> Payment:
         return Payment(
             payment_id=uuid4(),
-            merchant_id=tenant.tenant_id,
+            merchant_id=tenant_id,
             amount=amount,
             status=PaymentStatus.CREATED,
             order_id=order.order_id,
@@ -359,8 +378,8 @@ def payments_collection(request: HttpRequest) -> HttpResponse:
     with scoped() as uow:
         outcome = create_payment_idempotently(
             uow=uow,
-            idem=services.get_idempotency_service(),
-            tenant_id=tenant.tenant_id,
+            idem=require_idempotency_service(services.get_idempotency_service()),
+            tenant_id=tenant_id,
             key=key,
             scope="payments",
             fingerprint=f"{order.order_id}:{amount.amount}:{amount.currency}",
@@ -372,13 +391,11 @@ def payments_collection(request: HttpRequest) -> HttpResponse:
         # A concurrent or repeated request owns this key: return the original
         # payment rather than creating a second one.
         with scoped() as uow:
-            existing = uow.payments.get_by_idempotency_key(uow.txn, tenant.tenant_id, key)
+            existing = uow.payments.get_by_idempotency_key(uow.txn, tenant_id, key)
         if existing is None:
             from payment_core.exceptions import IdempotencyConflictError
 
-            raise IdempotencyConflictError(
-                tenant.tenant_id, key, IdempotentOperation.CREATE_PAYMENT.value
-            )
+            raise IdempotencyConflictError(tenant_id, key, IdempotentOperation.CREATE_PAYMENT.value)
         return _ok(payment_to_dict(existing, provider=provider_name), status=201)
 
     return _ok(payment_to_dict(outcome.payment, provider=provider_name), status=201)

@@ -57,7 +57,16 @@ from types import TracebackType
 from typing import Any
 from uuid import UUID
 
-from payment_core.ports.repositories import UnitOfWork
+from payment_core.ports.repositories import (
+    AuditEventRepository,
+    IdempotencyRepository,
+    PaymentRepository,
+    ReconciliationRecordRepository,
+    RefundRepository,
+    TransactionRepository,
+    UnitOfWork,
+    WebhookEventRepository,
+)
 
 __all__ = [
     "CrossTenantAccessError",
@@ -68,8 +77,31 @@ __all__ = [
     "TenantScopedUnitOfWork",
     "current_tenant",
     "require_same_tenant",
+    "require_tenant_id",
     "tenant_scope",
 ]
+
+
+def require_tenant_id(context: TenantContext) -> UUID:
+    """The acting tenant's id, refusing a context that has none.
+
+    :attr:`TenantContext.tenant_id` is legitimately ``None`` for a
+    :attr:`Scope.PLATFORM` context, so every operation that *writes* tenant-owned
+    data has to establish a concrete tenant first. Without this check a platform
+    caller would create a payment whose ``merchant_id`` is ``None``: a row belonging
+    to nobody, invisible to every tenant-scoped query and impossible to reconcile.
+
+    Lives in the core so both gateways enforce the same rule rather than each
+    re-deriving it (GLOBAL_RULES: no duplicated business logic).
+
+    :raises TenantContextRequiredError: if the context has no tenant.
+    """
+    if context.tenant_id is None:
+        raise TenantContextRequiredError(
+            "This operation writes tenant-owned data and needs a concrete tenant; "
+            "a PLATFORM-scope context must select one first."
+        )
+    return context.tenant_id
 
 
 class Scope(str, Enum):
@@ -439,6 +471,19 @@ class TenantScopedUnitOfWork:
     straight through, so it is a drop-in for the shared workflows.
     """
 
+    # Declared so this wrapper visibly satisfies the UnitOfWork protocol. The
+    # objects actually assigned below are TenantScopedRepository proxies that forward
+    # to the wrapped repository after checking the tenant, so they stand in for the
+    # ports they wrap; without these annotations the attributes are only created by
+    # setattr() and nothing checks that the wrapper is a usable UnitOfWork at all.
+    payments: PaymentRepository
+    transactions: TransactionRepository
+    refunds: RefundRepository
+    webhook_events: WebhookEventRepository
+    audit_events: AuditEventRepository
+    reconciliations: ReconciliationRecordRepository
+    idempotency: IdempotencyRepository
+
     _REPOSITORIES = (
         "payments",
         "transactions",
@@ -459,7 +504,7 @@ class TenantScopedUnitOfWork:
                 setattr(self, name, TenantScopedRepository(inner, context, entity_type=name))
         # Idempotency records are keyed by (tenant, key, operation) and hold no
         # tenant-owned entity, so they pass through with the tenant injected.
-        self.idempotency = getattr(uow, "idempotency", None)
+        self.idempotency = uow.idempotency
 
     @property
     def context(self) -> TenantContext:

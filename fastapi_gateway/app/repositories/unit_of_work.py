@@ -7,6 +7,9 @@ shared ``payment_core`` workflows run identically on this framework.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from types import TracebackType
+
 from sqlalchemy.orm import Session
 
 from fastapi_gateway.app.infrastructure.db import session as _session_module
@@ -24,7 +27,7 @@ from fastapi_gateway.app.repositories.sqlalchemy_repositories import (
 class SqlAlchemyUnitOfWork:
     """One DB transaction exposing every repository."""
 
-    def __init__(self, session_factory=None) -> None:
+    def __init__(self, session_factory: Callable[[], Session] | None = None) -> None:
         self._session_factory = session_factory or _session_module.session_factory
         self._session: Session | None = None
         self.payments = SqlAlchemyPaymentRepository()
@@ -45,12 +48,20 @@ class SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        session = self._session
+        if session is None:
+            raise RuntimeError("UnitOfWork exited without being entered")
         try:
             if exc_type is not None:
-                self._session.rollback()
+                session.rollback()
         finally:
-            self._session.close()
+            session.close()
         # never swallow exceptions
         return None
 

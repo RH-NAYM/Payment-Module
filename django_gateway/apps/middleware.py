@@ -77,7 +77,7 @@ class CorrelationIdMiddleware:
             :_MAX_CORRELATION_LENGTH
         ]
         cid = cleaned or uuid4().hex
-        request.correlation_id = cid  # type: ignore[attr-defined]
+        request.correlation_id = cid
         started = time.monotonic()
         try:
             # §67, identically to the FastAPI gateway: set once here and every line
@@ -124,8 +124,8 @@ class AuthenticationMiddleware:
         except AuthenticationError as error:
             metrics.add(MetricName.AUTH_FAILED)
             return error_response(request, error)
-        request.actor = actor  # type: ignore[attr-defined]
-        request.tenant_context = context  # type: ignore[attr-defined]
+        request.actor = actor
+        request.tenant_context = context
         cid = getattr(request, "correlation_id", None)
         # From the *verified* credential, so every audit row downstream is
         # attributed correctly without each service being handed the actor.

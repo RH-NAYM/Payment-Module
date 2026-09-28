@@ -99,13 +99,17 @@ if _DATABASE_URL.startswith("postgres"):
     import urllib.parse
 
     parsed = urllib.parse.urlparse(_DATABASE_URL)
+    # urlparse returns None for any component the URL omits, while Django expects
+    # strings and reads "" as "not specified, use the driver default". Coercing here
+    # keeps a partial DATABASE_URL (say, no explicit port) working instead of putting
+    # a None into the connection parameters.
     DATABASES["default"].update(
         {
             "NAME": parsed.path.lstrip("/"),
-            "USER": parsed.username,
-            "PASSWORD": parsed.password,
-            "HOST": parsed.hostname,
-            "PORT": parsed.port,
+            "USER": parsed.username or "",
+            "PASSWORD": parsed.password or "",
+            "HOST": parsed.hostname or "",
+            "PORT": str(parsed.port) if parsed.port else "",
         }
     )
 

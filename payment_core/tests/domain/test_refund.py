@@ -46,5 +46,5 @@ class RefundTest(unittest.TestCase):
                 refund_id=uuid4(),
                 payment_id=uuid4(),
                 merchant_id=uuid4(),
-                amount=Decimal("1.00"),
+                amount=Decimal("1.00"),  # type: ignore[arg-type]  # deliberately wrong: the rejection is the test
             )

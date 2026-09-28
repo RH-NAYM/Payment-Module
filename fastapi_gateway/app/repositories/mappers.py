@@ -49,6 +49,42 @@ from payment_core.money import Money
 
 
 def _dt(value: datetime | None) -> datetime | None:
+    """Pass a genuinely optional timestamp through (``updated_at``, ``resolved_at``)."""
+    return value
+
+
+def _required_uuid(value: UUID | None, *, field: str) -> UUID:
+    """Return an identifier the domain requires, refusing NULL.
+
+    Note a real schema/domain mismatch: ``reconciliation_records.provider_id`` is
+    nullable in the migration (Alembic 0001) while
+    :class:`~payment_core.domain.reconciliation_record.ReconciliationRecord` declares
+    ``provider_id: UUID`` and rejects anything else in ``__post_init__``. Until the
+    column is tightened to NOT NULL, a legacy NULL row is reported here by name
+    rather than as a bare TypeError from the entity's validation.
+    """
+    if value is None:
+        raise ValueError(
+            f"{field} is NULL in the database but the domain entity requires it; "
+            "the column is still nullable in the schema (see docs/05_ERD.md)"
+        )
+    return value
+
+
+def _required_dt(value: datetime | None, *, field: str) -> datetime:
+    """Return a timestamp the domain requires, refusing NULL.
+
+    These columns are NOT NULL in the schema (docs/05_ERD.md) and the domain entity
+    declares them non-optional. A NULL arriving here therefore means schema drift or
+    a half-written row, and passing it into a financial entity would put a ``None``
+    where every reader expects a time. Failing at the mapping boundary names the
+    column instead of raising something obscure much later.
+    """
+    if value is None:
+        raise ValueError(
+            f"{field} is NULL in the database but is required by the domain entity; "
+            "the row predates a migration or was written outside the repository layer"
+        )
     return value
 
 
@@ -87,8 +123,8 @@ def orm_to_payment(row: OrmPayment) -> Payment:
         previous_status=PaymentStatus(row.previous_status) if row.previous_status else None,
         idempotency_key=row.idempotency_key,
         order_id=row.order_id,
-        initiated_at=_dt(row.initiated_at),
-        created_at=_dt(row.created_at),
+        initiated_at=_required_dt(row.initiated_at, field="initiated_at"),
+        created_at=_required_dt(row.created_at, field="created_at"),
         updated_at=_dt(row.updated_at),
     )
 
@@ -119,7 +155,7 @@ def orm_to_transaction(row: OrmTransaction) -> Transaction:
         status=TransactionStatusCode(row.txn_status),
         amount=Money(row.amount, row.currency),
         provider_transaction_id=row.provider_transaction_id,
-        created_at=_dt(row.created_at),
+        created_at=_required_dt(row.created_at, field="created_at"),
     )
 
 
@@ -152,7 +188,7 @@ def orm_to_refund(row: OrmRefund) -> Refund:
         reason=row.reason,
         provider_refund_id=row.provider_refund_id,
         idempotency_key=row.idempotency_key,
-        created_at=_dt(row.created_at),
+        created_at=_required_dt(row.created_at, field="created_at"),
         updated_at=_dt(row.updated_at),
     )
 
@@ -187,7 +223,7 @@ def orm_to_idem_record(row: OrmIdempotencyRecord) -> IdempotencyRecord:
         entity_id=row.entity_id,
         fingerprint=row.fingerprint,
         result_ref=row.result_ref,
-        created_at=_dt(row.created_at),
+        created_at=_required_dt(row.created_at, field="created_at"),
         completed_at=_dt(row.completed_at),
     )
 
@@ -239,7 +275,7 @@ def orm_to_webhook(row: OrmWebhookEvent) -> WebhookEvent:
         provider_id=row.provider_id,
         provider_event_id=row.provider_event_id,
         status=WebhookEventStatus(row.status),
-        received_at=_dt(row.received_at),
+        received_at=_required_dt(row.received_at, field="received_at"),
         processed_at=_dt(row.processed_at),
         payload=dict(row.payload) if row.payload else None,
         payload_hash=row.payload_hash,
@@ -278,7 +314,7 @@ def reconciliation_to_orm(tenant_id: UUID, record: ReconciliationRecord) -> OrmR
 def orm_to_reconciliation(row: OrmReconciliationRecord) -> ReconciliationRecord:
     return ReconciliationRecord(
         record_id=row.id,
-        provider_id=row.provider_id,
+        provider_id=_required_uuid(row.provider_id, field="provider_id"),
         provider_amount=Money(
             row.actual_amount if row.actual_amount is not None else row.expected_amount,
             row.currency,
@@ -288,6 +324,6 @@ def orm_to_reconciliation(row: OrmReconciliationRecord) -> ReconciliationRecord:
         payment_id=row.payment_id,
         provider_transaction_id=row.provider_transaction_id,
         discrepancy=row.discrepancy,
-        checked_at=_dt(row.created_at),
+        checked_at=_required_dt(row.created_at, field="created_at"),
         resolved_at=_dt(row.resolved_at),
     )

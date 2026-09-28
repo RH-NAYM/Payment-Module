@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
+from typing import Any, TypeAlias
 
 from sqlalchemy import (
     CHAR,
@@ -34,6 +36,11 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fastapi_gateway.app.infrastructure.db.base import Base, uuid_pk
+
+#: A decoded JSONB document. The column stores an arbitrary provider payload, so the
+#: value type is genuinely open; naming it keeps `object` (which erases even
+#: subscripting) out of the model definitions.
+JsonObject: TypeAlias = dict[str, Any]
 
 NOW = text("CURRENT_TIMESTAMP")
 
@@ -197,7 +204,7 @@ class Order(Base):
         UUID(as_uuid=True), ForeignKey("customers.id"), nullable=True, index=True
     )
     order_number: Mapped[str] = mapped_column(String(128), nullable=False)
-    amount: Mapped[object] = mapped_column(Numeric(19, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 2), nullable=False)
     currency: Mapped[str] = mapped_column(CHAR(3), ForeignKey("currencies.code"), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="CREATED")
     created_at: Mapped[datetime] = mapped_column(
@@ -230,8 +237,8 @@ class Payment(Base):
     provider_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("providers.id"), nullable=True, index=True
     )
-    amount: Mapped[object] = mapped_column(Numeric(19, 2), nullable=False)
-    captured_amount: Mapped[object] = mapped_column(
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 2), nullable=False)
+    captured_amount: Mapped[Decimal] = mapped_column(
         Numeric(19, 2), nullable=False, server_default=text("0"), default=0
     )
     currency: Mapped[str] = mapped_column(CHAR(3), ForeignKey("currencies.code"), nullable=False)
@@ -277,8 +284,8 @@ class PaymentAttempt(Base):
     attempt_number: Mapped[int] = mapped_column(nullable=False)
     provider_account_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     status: Mapped[str] = mapped_column(String(32), nullable=False)
-    request_json: Mapped[object | None] = mapped_column(JSONB)
-    response_json: Mapped[object | None] = mapped_column(JSONB)
+    request_json: Mapped[JsonObject | None] = mapped_column(JSONB)
+    response_json: Mapped[JsonObject | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=NOW, nullable=False
     )
@@ -303,7 +310,7 @@ class Transaction(Base):
     )
     txn_type: Mapped[str] = mapped_column(String(32), nullable=False)
     txn_status: Mapped[str] = mapped_column(String(32), nullable=False)
-    amount: Mapped[object] = mapped_column(Numeric(19, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 2), nullable=False)
     currency: Mapped[str] = mapped_column(CHAR(3), ForeignKey("currencies.code"), nullable=False)
     provider_transaction_id: Mapped[str | None] = mapped_column(String(255), index=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -326,7 +333,7 @@ class Refund(Base):
     payment_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("payments.id"), nullable=False, index=True
     )
-    amount: Mapped[object] = mapped_column(Numeric(19, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 2), nullable=False)
     currency: Mapped[str] = mapped_column(CHAR(3), ForeignKey("currencies.code"), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING")
     reason: Mapped[str | None] = mapped_column(Text)
@@ -368,8 +375,8 @@ class RefundAttempt(Base):
     provider_account_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     provider_refund_id: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(32), nullable=False)
-    request_json: Mapped[object | None] = mapped_column(JSONB)
-    response_json: Mapped[object | None] = mapped_column(JSONB)
+    request_json: Mapped[JsonObject | None] = mapped_column(JSONB)
+    response_json: Mapped[JsonObject | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=NOW, nullable=False
     )
@@ -392,7 +399,7 @@ class WebhookEvent(Base):
     provider_event_id: Mapped[str | None] = mapped_column(String(255))
     provider_webhook_id: Mapped[str | None] = mapped_column(String(255))
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
-    payload: Mapped[object | None] = mapped_column(JSONB)
+    payload: Mapped[JsonObject | None] = mapped_column(JSONB)
     # Task 12: SHA-256 of the canonical raw body. The body itself is only kept
     # in redacted form, so the hash is what proves what was received.
     payload_hash: Mapped[str | None] = mapped_column(String(64))
@@ -437,8 +444,8 @@ class ReconciliationRecord(Base):
     provider_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("providers.id"), nullable=True
     )
-    expected_amount: Mapped[object] = mapped_column(Numeric(19, 2), nullable=False)
-    actual_amount: Mapped[object | None] = mapped_column(Numeric(19, 2))
+    expected_amount: Mapped[Decimal] = mapped_column(Numeric(19, 2), nullable=False)
+    actual_amount: Mapped[Decimal | None] = mapped_column(Numeric(19, 2))
     currency: Mapped[str] = mapped_column(CHAR(3), ForeignKey("currencies.code"), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING")
     # Task 13: which provider transaction was compared, and — when the verdict
@@ -509,7 +516,7 @@ class AuditEvent(Base):
     actor_id: Mapped[str | None] = mapped_column(String(255))
     previous_state: Mapped[str | None] = mapped_column(String(64))
     current_state: Mapped[str | None] = mapped_column(String(64))
-    details: Mapped[object | None] = mapped_column(JSONB)
+    details: Mapped[JsonObject | None] = mapped_column(JSONB)
     correlation_id: Mapped[str | None] = mapped_column(String(255))
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=NOW, nullable=False
@@ -556,7 +563,7 @@ class ApiKey(Base):
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     key_prefix: Mapped[str | None] = mapped_column(String(16))
     hashed_secret: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
-    scopes: Mapped[object | None] = mapped_column(JSONB)
+    scopes: Mapped[JsonObject | None] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE")
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
@@ -580,7 +587,7 @@ class OAuthClient(Base):
     client_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
     client_secret_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
-    redirect_uris: Mapped[object | None] = mapped_column(JSONB)
+    redirect_uris: Mapped[JsonObject | None] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=NOW, nullable=False
@@ -604,7 +611,7 @@ class Settlement(Base):
         UUID(as_uuid=True), ForeignKey("providers.id"), nullable=True
     )
     txn_type: Mapped[str] = mapped_column(String(32), nullable=False)
-    amount: Mapped[object] = mapped_column(Numeric(19, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 2), nullable=False)
     currency: Mapped[str] = mapped_column(CHAR(3), ForeignKey("currencies.code"), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="SCHEDULED")
     reference: Mapped[str | None] = mapped_column(String(255))

@@ -18,8 +18,13 @@ import secrets
 import threading
 from collections.abc import Callable
 from datetime import timedelta
+from typing import cast
+from uuid import UUID
 
 from django_gateway.config.gateway_settings import GatewaySettings, get_gateway_settings
+from payment_core.contracts.checkout import OrderRepository
+from payment_core.domain.webhook_event import WebhookEvent
+from payment_core.ports.payment_provider import PaymentProvider
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.security.auth import (
     ApiKeyStore,
@@ -38,6 +43,7 @@ from payment_core.security.rate_limit import (
     RateLimitRule,
 )
 from payment_core.security.tenancy import TenantContext, TenantScopedUnitOfWork
+from payment_core.services.idempotency import IdempotencyService
 from payment_core.services.reconciliation import ReconciliationConfig
 from payment_core.services.refund_service import RefundService
 from payment_core.services.replay_protection import ReplayProtection
@@ -90,12 +96,12 @@ def reset_registry() -> None:
         _registry.clear()
 
 
-def set_provider(provider: object) -> None:
+def set_provider(provider: PaymentProvider) -> None:
     _set("provider", provider)
 
 
-def get_provider() -> object:
-    provider = _get("provider")
+def get_provider() -> PaymentProvider:
+    provider = cast("PaymentProvider | None", _get("provider"))
     if provider is None:
         raise RuntimeError(
             "No payment provider is registered. Register one during startup; the "
@@ -115,7 +121,7 @@ def get_unit_of_work_factory() -> Callable[[], UnitOfWork]:
         from django_gateway.apps.unit_of_work import DjangoUnitOfWork
 
         return DjangoUnitOfWork
-    return factory  # type: ignore[return-value]
+    return cast("Callable[[], UnitOfWork]", factory)
 
 
 def scoped_unit_of_work_factory(
@@ -134,20 +140,20 @@ def scoped_unit_of_work_factory(
     return build
 
 
-def set_idempotency_service(service: object) -> None:
+def set_idempotency_service(service: IdempotencyService) -> None:
     _set("idempotency", service)
 
 
-def get_idempotency_service() -> object:
-    return _get("idempotency")
+def get_idempotency_service() -> IdempotencyService | None:
+    return cast("IdempotencyService | None", _get("idempotency"))
 
 
-def set_order_repository(repository: object) -> None:
+def set_order_repository(repository: OrderRepository) -> None:
     _set("orders", repository)
 
 
-def get_order_repository() -> object:
-    repository = _get("orders")
+def get_order_repository() -> OrderRepository:
+    repository = cast("OrderRepository | None", _get("orders"))
     if repository is None:
         from django_gateway.apps.payments.orders import DjangoOrderRepository
 
@@ -155,12 +161,21 @@ def get_order_repository() -> object:
     return repository
 
 
-def set_webhook_tenant_id(tenant_id: object) -> None:
+def set_webhook_tenant_id(tenant_id: UUID) -> None:
     _set("webhook_tenant_id", tenant_id)
 
 
-def get_webhook_tenant_id() -> object:
-    return _get("webhook_tenant_id")
+def get_webhook_tenant_id() -> UUID | None:
+    return cast("UUID | None", _get("webhook_tenant_id"))
+
+
+def set_webhook_queue(queue: Callable[[WebhookEvent], None]) -> None:
+    _set("webhook_queue", queue)
+
+
+def get_webhook_queue() -> Callable[[WebhookEvent], None] | None:
+    """The sink that hands a persisted webhook event to the background worker."""
+    return cast("Callable[[WebhookEvent], None] | None", _get("webhook_queue"))
 
 
 # ---------------------------------------------------------------------------
@@ -332,7 +347,7 @@ def build_webhook_pipeline(
         idempotency=get_idempotency_service(),
         replay=ReplayProtection(max_age_seconds=settings.WEBHOOK_MAX_AGE_SECONDS),
         retry_engine=RetryEngine(policy=build_retry_policy(settings)),
-        queue=_get("webhook_queue") if settings.WEBHOOK_QUEUE_ENABLED else None,
+        queue=get_webhook_queue() if settings.WEBHOOK_QUEUE_ENABLED else None,
         refund_handler=getattr(refund_service, "handle_refund_webhook", None),
     )
 

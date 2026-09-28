@@ -22,6 +22,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
+from contextvars import Token
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
@@ -114,7 +115,7 @@ class CorrelationIdMiddleware(BaseHTTPMiddleware):
             _reset_correlation_id(token)
 
 
-def _reset_correlation_id(token: object) -> None:
+def _reset_correlation_id(token: Token[str | None]) -> None:
     """Restore the previous correlation id for this context."""
     from fastapi_gateway.app.infrastructure.http import client as _client
 

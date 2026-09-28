@@ -56,10 +56,16 @@ from payment_core.contracts.checkout import ProviderNotEnabledError
 from payment_core.domain.enums import PaymentStatus
 from payment_core.domain.payment import Payment
 from payment_core.money import Money
-from payment_core.ports.payment_provider import Capability, require_supported
+from payment_core.ports.payment_provider import (
+    Capability,
+    PaymentProvider,
+    require_supported,
+)
 from payment_core.ports.repositories import UnitOfWork
 from payment_core.security.rate_limit import EndpointCategory
 from payment_core.security.rbac import Permission
+from payment_core.security.tenancy import require_tenant_id
+from payment_core.services.idempotency import require_idempotency_service
 from payment_core.services.idempotent_operations import IdempotentOperation
 from payment_core.services.reconciliation import (
     ReconciliationConfig,
@@ -114,7 +120,7 @@ async def create_payment(
     actor: Annotated[object, Depends(require(Permission.PAYMENT_CREATE))],
     scoped_uow: ScopedUow,
     orders: Annotated[SqlAlchemyOrderRepository, Depends(get_order_repository)],
-    provider: Annotated[object, Depends(get_provider)],
+    provider: Annotated[PaymentProvider, Depends(get_provider)],
     settings: SettingsDep,
 ) -> PaymentOut:
     """Create a payment, exactly once per idempotency key.
@@ -127,9 +133,13 @@ async def create_payment(
     if body.provider not in settings.enabled_providers:
         raise ProviderNotEnabledError(body.provider)
 
+    # This route writes tenant-owned rows, so a concrete tenant is required; a
+    # PLATFORM-scope context carries none (see require_tenant_id).
+    tenant_id = require_tenant_id(tenant)
+
     # --- trusted, server-side derivation (§65) -------------------------
     with scoped_uow() as uow:
-        order = orders.get_payable(uow.txn, tenant_id=tenant.tenant_id, order_id=body.order_id)
+        order = orders.get_payable(uow.txn, tenant_id=tenant_id, order_id=body.order_id)
 
     amount = order.amount  # authoritative; never from the client
     customer_id = order.customer_id or body.customer_id
@@ -140,7 +150,7 @@ async def create_payment(
     def build_payment() -> Payment:
         return Payment(
             payment_id=uuid4(),
-            merchant_id=tenant.tenant_id,
+            merchant_id=tenant_id,
             amount=amount,
             status=PaymentStatus.CREATED,
             order_id=order.order_id,
@@ -151,12 +161,14 @@ async def create_payment(
             initiated_by=getattr(actor, "actor_id", None),
         )
 
-    idempotency = getattr(request.app.state, "idempotency_service", None)
+    idempotency = require_idempotency_service(
+        getattr(request.app.state, "idempotency_service", None)
+    )
     with scoped_uow() as uow:
         outcome = create_payment_idempotently(
             uow=uow,
             idem=idempotency,
-            tenant_id=tenant.tenant_id,
+            tenant_id=tenant_id,
             key=body.idempotency_key,
             scope="payments",
             fingerprint=f"{order.order_id}:{amount.amount}:{amount.currency}",
@@ -167,12 +179,12 @@ async def create_payment(
     if outcome.payment is None:
         # A concurrent or repeated request owns this key. Return the original
         # payment rather than creating a second one (§11).
-        existing = _find_by_idempotency_key(scoped_uow, tenant.tenant_id, body.idempotency_key)
+        existing = _find_by_idempotency_key(scoped_uow, tenant_id, body.idempotency_key)
         if existing is None:
             from payment_core.exceptions import IdempotencyConflictError
 
             raise IdempotencyConflictError(
-                tenant.tenant_id,
+                tenant_id,
                 body.idempotency_key,
                 IdempotentOperation.CREATE_PAYMENT.value,
             )
@@ -367,7 +379,7 @@ async def trigger_reconciliation(
     tenant: TenantDep,
     actor: Annotated[object, Depends(require(Permission.RECONCILIATION_RUN))],
     scoped_uow: ScopedUow,
-    provider: Annotated[object, Depends(get_provider)],
+    provider: Annotated[PaymentProvider, Depends(get_provider)],
     config: Annotated[ReconciliationConfig, Depends(get_reconciliation_config)],
 ) -> ReconciliationReportOut:
     """Run one bounded reconciliation batch for this tenant.

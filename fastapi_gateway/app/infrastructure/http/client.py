@@ -34,7 +34,7 @@ import logging
 import math
 import time
 from collections.abc import Mapping
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -79,7 +79,7 @@ def correlation_id() -> str | None:
     return _correlation_id.get()
 
 
-def set_correlation_id(value: str) -> object:
+def set_correlation_id(value: str) -> Token[str | None]:
     """Set the correlation id; returns a token for ``reset``."""
     return _correlation_id.set(value)
 

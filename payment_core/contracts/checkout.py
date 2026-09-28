@@ -18,6 +18,7 @@ allowed to price a payment.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from payment_core.money import Money
@@ -89,8 +90,13 @@ class TrustedOrder:
         return self
 
 
-class OrderRepository:
-    """The read both gateways implement against their own ORM."""
+@runtime_checkable
+class OrderRepository(Protocol):
+    """The read both gateways implement against their own ORM.
+
+    A Protocol: each gateway implements it against its own ORM and satisfies it
+    structurally, which is what keeps this contract free of any framework base class.
+    """
 
     def get_payable(
         self, txn: Txn, *, tenant_id: UUID, order_id: UUID

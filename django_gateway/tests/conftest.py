@@ -12,6 +12,7 @@ are the in-memory fakes, so the suite runs anywhere.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -43,6 +44,7 @@ from payment_core.providers.mock import (  # noqa: E402
     MockProvider,
     SimulationMode,
 )
+from payment_core.security.auth import JwtService  # noqa: E402
 from payment_core.security.rbac import Role  # noqa: E402
 from payment_core.tests.fakes import (  # noqa: E402
     FakeStore,
@@ -91,7 +93,7 @@ class DjangoHarness:
     provider: MockProvider
     orders: FakeOrderRepository
     tenant_id: UUID
-    jwt: object
+    jwt: JwtService
 
     def token(self, *, roles=(Role.ADMIN,), tenant_id: UUID | None = None) -> str:
         token, _ = self.jwt.issue(
@@ -116,7 +118,7 @@ class DjangoHarness:
 
 
 @pytest.fixture
-def harness() -> DjangoHarness:
+def harness() -> Iterator[DjangoHarness]:
     services.reset_registry()
     get_gateway_settings(refresh=True)
 

@@ -123,7 +123,7 @@ def orm_to_payment(row: OrmPayment) -> Payment:
         previous_status=PaymentStatus(row.previous_status) if row.previous_status else None,
         idempotency_key=row.idempotency_key,
         order_id=row.order_id,
-        initiated_at=_required_dt(row.initiated_at, field="initiated_at"),
+        initiated_at=_dt(row.initiated_at),
         created_at=_required_dt(row.created_at, field="created_at"),
         updated_at=_dt(row.updated_at),
     )

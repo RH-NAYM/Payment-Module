@@ -49,7 +49,12 @@ class Payment:
     reference: str | None = None  # merchant's own reference
     description: str | None = None
     initiated_by: str | None = None
-    initiated_at: datetime = field(default_factory=utcnow)
+    #: When the payment was actually initiated with the provider.
+    #:
+    #: Optional, and nullable in the schema to match: a payment in ``CREATED`` has
+    #: not been sent to a provider yet, so it genuinely has no initiation time.
+    #: Defaulting it to "now" would record an initiation that never happened.
+    initiated_at: datetime | None = None
     created_at: datetime = field(default_factory=utcnow)
     updated_at: datetime | None = None
     # --- child history -----------------------------------------------------

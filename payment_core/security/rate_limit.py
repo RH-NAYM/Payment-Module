@@ -36,12 +36,15 @@ Framework-free: stdlib only, no Redis client.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from uuid import UUID
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "DEFAULT_PROFILE",
@@ -247,6 +250,10 @@ class RateLimitDecision:
     count: int = 0
     remaining: int = 0
     retry_after_seconds: int = 0
+    #: True when the counter store could not be reached and the request was allowed
+    #: through un-counted. Callers surface this (log line, metric) rather than
+    #: treating the request as normally within its limit.
+    backend_unavailable: bool = False
 
     @property
     def limit(self) -> int | None:
@@ -367,7 +374,29 @@ class RateLimiter:
             return RateLimitDecision(allowed=True, rule=None)
 
         key = self.bucket_key(rule, identity)
-        count, reset_in = self._backend.incr(key, rule.window_seconds)
+        try:
+            count, reset_in = self._backend.incr(key, rule.window_seconds)
+        except Exception:
+            # Fail OPEN, deliberately, and say so loudly.
+            #
+            # The counter store (Redis in production) is an availability control, not
+            # a correctness one — see RateLimitBackend's docstring: losing it degrades
+            # rate limiting only, and it is never the source of truth for anything
+            # financial. Failing closed would turn a cache outage into a total payment
+            # outage for every merchant, which is a far larger incident than a window
+            # of un-throttled requests.
+            #
+            # The trade-off is real and worth stating: while the store is down, limits
+            # are not enforced, so an attacker who can take Redis down also removes
+            # throttling. That is why this is logged at WARNING and counted as its own
+            # metric rather than passing silently — an operator must be able to see
+            # that limits are currently not being applied.
+            logger.warning(
+                "rate_limit_backend_unavailable",
+                exc_info=True,
+                extra={"rule": rule.name, "category": category.value},
+            )
+            return RateLimitDecision(allowed=True, rule=rule, key=key, backend_unavailable=True)
         allowed = count <= rule.limit
         return RateLimitDecision(
             allowed=allowed,

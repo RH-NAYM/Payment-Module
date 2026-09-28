@@ -477,6 +477,41 @@ class TestCrossFrameworkParity:
             assert result["status_code"] == 404, gateway.name
             assert result["body"]["code"] == "resource.not_found", gateway.name
 
+    def test_a_non_finite_refund_amount_is_refused_identically(self, gateways):
+        """Regression: "NaN" and "Infinity" are valid Decimal() input.
+
+        Both parse without raising, and both then break rather than fail the checks
+        that follow — comparing a NaN raises InvalidOperation, and a non-finite
+        value's exponent is a marker string, so negating it raises TypeError. The
+        Django side used to surface these as a 500 while FastAPI rejected them via
+        Pydantic's ``gt=0``, which is exactly the kind of divergence this suite
+        exists to catch. Both must now refuse them as validation errors.
+        """
+        outcomes: dict[str, dict[str, int]] = {}
+        for gateway in gateways:
+            provider_payment = gateway.seed_provider_payment()
+            payment = gateway.store.seed_payment(
+                make_payment(
+                    merchant_id=gateway.tenant_id,
+                    amount=AMOUNT,
+                    provider_payment_id=provider_payment.provider_payment_id,
+                    status=PaymentStatus.COMPLETED,
+                )
+            )
+            statuses = {}
+            for index, bad in enumerate(("NaN", "sNaN", "Infinity", "-Infinity")):
+                response = gateway.refund(
+                    str(payment.payment_id), key=f"parity-nonfinite-{index}", amount=bad
+                )
+                statuses[bad] = response["status_code"]
+            outcomes[gateway.name] = statuses
+
+        for name, statuses in outcomes.items():
+            for bad, status in statuses.items():
+                # A client error, never a 500 — and never an accepted refund.
+                assert 400 <= status < 500, (name, bad, status)
+        assert outcomes["fastapi"] == outcomes["django"], outcomes
+
 
 class TestNoDuplicatedLogic:
     """Acceptance criterion: no business logic duplicated between the gateways."""
